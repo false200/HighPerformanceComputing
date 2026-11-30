@@ -3,9 +3,13 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![AWS EC2](https://img.shields.io/badge/deploy-AWS%20EC2-FF9900?logo=amazon-aws&logoColor=white)](docs/aws_deployment.md)
 [![RabbitMQ](https://img.shields.io/badge/intake-RabbitMQ-FF6600?logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
+[![HTTPS](https://img.shields.io/badge/console-HTTPS%20nip.io-0A7B3E?logo=letsencrypt&logoColor=white)](https://3.85.237.196.nip.io/)
 [![Tests](https://img.shields.io/badge/tests-78%20passed-0A7B3E)](tests/)
 
 > Consent-driven **campus fabric desk**: **worker nodes** donate CPU/RAM, **users** submit `train.py` + CSV, and a live **coordinator** on AWS shards work across the grid.
+
+**Live console (HTTPS):** [https://3.85.237.196.nip.io/](https://3.85.237.196.nip.io/)  
+(Caddy + Let’s Encrypt via [nip.io](https://nip.io); fabric still `GATEWAY_IP:9100`)
 
 <p align="center">
   <img src="docs/images/console-demo.gif" alt="Lattice console: Elison, Mark, Priya worker nodes with Eliza/Bob users submitting jobs" width="920"/>
@@ -47,9 +51,10 @@
 |------------|--------|
 | Worker nodes | `Worker.bat` — name, CPU/RAM/GPU caps, max parallel tasks, consent |
 | Users | `User.bat` — upload `train.py` + CSV; appear on the live map |
-| Live console | Fabric desk at `:8080` — workers, users, jobs, intake |
+| Live console | Fabric desk — workers, users, jobs, intake |
+| HTTPS edge | **Caddy** terminates TLS for `PUBLIC_IP.nip.io` → proxies to Flask `:8080` |
 | Fair scheduling | Least-load / round-robin across campus worker nodes |
-| RabbitMQ intake | Whole jobs queue when the coordinator is at capacity |
+| RabbitMQ intake | Whole jobs queue when the coordinator is at capacity (Docker on EC2) |
 | Fail-fast submits | **No worker nodes → reject** (`no workers connected`); nothing queued |
 | Cloud overflow | Optional burst worker nodes under policy |
 | Isolated userjobs | Each shard runs in a subprocess (`train_shard`) |
@@ -66,15 +71,18 @@ flowchart TB
   end
 
   subgraph Gateway["AWS gateway EC2"]
-    UI["frontend/ console :8080"]
+    TLS["Caddy :443<br/>PUBLIC_IP.nip.io HTTPS"]
+    UI["dashboard :8080<br/>serves frontend/"]
     M["Coordinator :9100"]
     Q[("RabbitMQ intake")]
     H["Health :9101"]
+    TLS -->|reverse proxy| UI
     UI --> M
     M --- Q
     M --- H
   end
 
+  Browser["Browser"] -->|HTTPS| TLS
   U -->|"join token · JOB_SUBMIT"| M
   W -->|"join token · REGISTER"| M
   M -->|"TASK_ASSIGN"| W
@@ -82,19 +90,14 @@ flowchart TB
 ```
 
 ```text
- User.bat ──JOB_SUBMIT──► COORDINATOR :9100 ◄──REGISTER── Worker.bat
-                              │
-                     ┌────────┴────────┐
-                     │ scheduler       │
-                     │ package store   │
-                     │ fair least-load │
-                     └────────┬────────┘
-                              │ at job capacity only
-                              ▼
-                        RabbitMQ intake
-                              │
-                              ▼
-                     Lattice console :8080
+ Browser ──HTTPS──► Caddy (:443, PUBLIC_IP.nip.io)
+                         │ reverse_proxy
+                         ▼
+                   dashboard :8080  ──METRICS──► COORDINATOR :9100
+                                                      │
+ User.bat / Worker.bat ──────── join token ───────────┤
+                                                      │
+                                               RabbitMQ intake
 ```
 
 ---
@@ -122,7 +125,13 @@ flowchart TB
 
 You need this repo, the **gateway IP**, and the **join token** (`key/join_token.txt`).
 
-Console: `http://GATEWAY_IP:8080`
+| Access | URL |
+|--------|-----|
+| **HTTPS console (preferred)** | https://3.85.237.196.nip.io/ |
+| HTTP console (direct) | http://3.85.237.196:8080 |
+| Fabric (Worker / User) | `3.85.237.196:9100` |
+
+If the EC2 public IP changes, the nip.io hostname becomes `NEW_IP.nip.io` and Caddy’s site name must be updated.
 
 ### Worker nodes
 
@@ -192,10 +201,11 @@ Set `PYTHONPATH` to `backend/` for all Python entrypoints.
 
 | Port | Service |
 |------|---------|
-| `9100` | Coordinator (fabric TCP) |
-| `8080` | Lattice console |
+| `443` / `80` | **Caddy** — HTTPS for `PUBLIC_IP.nip.io` (Let’s Encrypt; redirects HTTP→HTTPS) |
+| `9100` | Coordinator (fabric TCP — Worker.bat / User.bat) |
+| `8080` | Flask dashboard (proxied by Caddy; still reachable directly) |
 | `9101` | Health JSON |
-| `5672` | RabbitMQ (on gateway) |
+| `5672` | RabbitMQ (Docker on gateway; intake only) |
 
 Auth: `HPC_JOIN_TOKEN` or `key/join_token.txt`. Submits with **zero worker nodes** are rejected immediately.
 

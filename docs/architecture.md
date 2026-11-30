@@ -26,10 +26,16 @@ Out of scope: tightly coupled MPI over student Wi-Fi, untrusted binary marketpla
 | **RabbitMQ intake** | Holds **whole jobs** only when `running_jobs >= max_running_jobs` (not per-task waiting) |
 | **Campus peer** | `Worker.bat` — consent, QoS caps, heartbeat, run `userjob` shards |
 | **User / submitter** | `User.bat` — `USER_HELLO`, upload package, `JOB_SUBMIT`; visible on console |
-| **Console** | `frontend/` via `backend/dashboard` — campus fabric desk at `:8080` |
+| **Console** | `frontend/` via `backend/dashboard` — Flask on `:8080` |
+| **HTTPS edge** | **Caddy** on `:443` for `PUBLIC_IP.nip.io` (Let’s Encrypt) → reverse-proxy to `:8080` |
 | **Cloud-burst peer** | Same worker image (`--kind cloud`), launched/retired under overflow policy |
 
 ```text
+   Browser ──HTTPS──► Caddy :443  (PUBLIC_IP.nip.io · Let’s Encrypt)
+                           │ reverse_proxy
+                           ▼
+                    dashboard :8080 ──METRICS──┐
+                                               │
    User.bat (submitters)              Worker.bat (peers)
    USER_HELLO · PACKAGE_PUT           REGISTER · HEARTBEAT
    JOB_SUBMIT                         TASK_RESULT / CHECKPOINT
@@ -42,15 +48,13 @@ Out of scope: tightly coupled MPI over student Wi-Fi, untrusted binary marketpla
      │  TCP :9100          health :9101             │
      │         │                                    │
      │         ▼  (only when at job capacity)       │
-     │    RabbitMQ job intake :5672                 │
-     └──────────────────┬───────────────────────────┘
-                        │ METRICS
-                        ▼
-              Lattice console :8080
-         (peers · users · jobs · intake)
+     │    RabbitMQ job intake :5672 (Docker)        │
+     └──────────────────────────────────────────────┘
                         │
             TASK_ASSIGN to campus / cloud peers
 ```
+
+**Public console URL pattern:** `https://<public-ipv4>.nip.io/` (see [nip.io](https://nip.io)). If the EC2 elastic/public IP changes, update the Caddy site name to match.
 
 **waiting vs intake:** console **waiting** = admitted task shards in the scheduler; **intake** = RabbitMQ depth for whole jobs. See README.
 
@@ -60,7 +64,7 @@ Out of scope: tightly coupled MPI over student Wi-Fi, untrusted binary marketpla
 
 | Layer | Contents | Key paths |
 |-------|----------|-----------|
-| **Presentation / ops** | Consent text, stdin controls, Flask dashboard, CLI client | `backend/worker/consent.py`, `backend/worker/agent.py`, `backend/dashboard/app.py` + `frontend/`, `backend/master/client.py` |
+| **Presentation / ops** | Consent UI, Flask dashboard, Caddy HTTPS edge, CLI | `frontend/`, `backend/dashboard/app.py`, Caddy on EC2, `backend/worker/consent.py` |
 | **Orchestration** | Job partition, peer-first assign, reclaim, burst evaluate/launch/retire | `master/server.py`, `master/scheduler.py`, `master/burst.py` |
 | **Ray-inspired core** | Logical resources, ObjectRef + lineage, GCS metadata, max_retries, pack/spread | `master/resources.py`, `object_ref.py`, `gcs.py` — see [`ray_inspired_core.md`](ray_inspired_core.md) |
 | **Execution** | OpenMP scientific kernels invoked as a native binary | `backend/kernels/omp_kernels.cpp` → `bin/omp_kernels` |
@@ -222,8 +226,11 @@ run_demo.ps1 / run_all.ps1
 - Burst stays `local_sim` or unused (`campus_only`).
 
 ### AWS Gateway (curriculum default for “deploy on AWS”)
-- **Master on EC2 = gateway.** Clients and campus workers connect outbound to the public IP `:9100`.
-- No separate API Gateway required for TCP task fabric; optional NLB later for stable DNS.
+- **Master on EC2 = gateway.** Worker nodes / users connect outbound to the public IP `:9100`.
+- **Console HTTPS:** Caddy listens on `:80`/`:443`, obtains a Let’s Encrypt cert for `PUBLIC_IP.nip.io`, and proxies to the Flask app on `127.0.0.1:8080`. No AWS ACM / ALB required for the classroom setup.
+- **DNS:** [nip.io](https://nip.io) embeds the IPv4 in the hostname (no registrar account). Prefer an **Elastic IP** so the name and cert stay stable across stop/start.
+- RabbitMQ runs as Docker (`lattice-rabbit`) on the same instance for job intake.
+- No separate API Gateway required for the TCP task fabric.
 - Deploy: `DeployGateway.bat` / `scripts/aws_deploy_gateway.ps1` — details in `docs/aws_deployment.md`.
 
 ### Hybrid + AWS burst (operator-owned)
