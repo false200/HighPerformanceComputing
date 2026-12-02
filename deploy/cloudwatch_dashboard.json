@@ -7,7 +7,7 @@
       "width": 24,
       "height": 2,
       "properties": {
-        "markdown": "# Lattice gateway\nEC2 coordinator + console · OpenMP/MPI fabric · S3 · ECR · Bedrock · custom `Lattice` metrics"
+        "markdown": "# Lattice\nGateway host, fabric load, console APIs, Bedrock, ECR, and S3."
       }
     },
     {
@@ -23,9 +23,23 @@
         "stacked": false,
         "stat": "Average",
         "period": 60,
-        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
         "metrics": [
-          [ "AWS/EC2", "CPUUtilization", "InstanceId", "i-08a1861d65efccb7f", { "label": "CPUUtilization", "color": "#ff7f0e" } ]
+          [
+            "AWS/EC2",
+            "CPUUtilization",
+            "InstanceId",
+            "i-08a1861d65efccb7f",
+            {
+              "label": "CPUUtilization",
+              "color": "#ff7f0e"
+            }
+          ]
         ]
       }
     },
@@ -42,8 +56,26 @@
         "stat": "Sum",
         "period": 60,
         "metrics": [
-          [ "AWS/EC2", "NetworkIn", "InstanceId", "i-08a1861d65efccb7f", { "label": "NetworkIn", "color": "#1f77b4" } ],
-          [ ".", "NetworkOut", ".", ".", { "label": "NetworkOut", "color": "#2ca02c" } ]
+          [
+            "AWS/EC2",
+            "NetworkIn",
+            "InstanceId",
+            "i-08a1861d65efccb7f",
+            {
+              "label": "NetworkIn",
+              "color": "#1f77b4"
+            }
+          ],
+          [
+            ".",
+            "NetworkOut",
+            ".",
+            ".",
+            {
+              "label": "NetworkOut",
+              "color": "#2ca02c"
+            }
+          ]
         ]
       }
     },
@@ -60,9 +92,39 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "AWS/EC2", "StatusCheckFailed", "InstanceId", "i-08a1861d65efccb7f", { "label": "StatusCheckFailed", "color": "#d62728", "stat": "Maximum" } ],
-          [ ".", "CPUCreditBalance", ".", ".", { "label": "CPUCreditBalance", "yAxis": "right", "color": "#9467bd" } ],
-          [ ".", "CPUCreditUsage", ".", ".", { "label": "CPUCreditUsage", "yAxis": "right", "color": "#8c564b" } ]
+          [
+            "AWS/EC2",
+            "StatusCheckFailed",
+            "InstanceId",
+            "i-08a1861d65efccb7f",
+            {
+              "label": "StatusCheckFailed",
+              "color": "#d62728",
+              "stat": "Maximum"
+            }
+          ],
+          [
+            ".",
+            "CPUCreditBalance",
+            ".",
+            ".",
+            {
+              "label": "CPUCreditBalance",
+              "yAxis": "right",
+              "color": "#9467bd"
+            }
+          ],
+          [
+            ".",
+            "CPUCreditUsage",
+            ".",
+            ".",
+            {
+              "label": "CPUCreditUsage",
+              "yAxis": "right",
+              "color": "#8c564b"
+            }
+          ]
         ]
       }
     },
@@ -78,10 +140,29 @@
         "view": "timeSeries",
         "stat": "Average",
         "period": 60,
-        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
         "metrics": [
-          [ "Lattice", "HostMemUsedPercent", { "label": "HostMemUsedPercent", "color": "#17becf" } ],
-          [ { "expression": "SEARCH('{CWAgent,InstanceId} MetricName=\"mem_used_percent\" InstanceId=\"i-08a1861d65efccb7f\"', 'Average', 60)", "label": "CWAgent mem", "id": "e0", "period": 60 } ]
+          [
+            "Lattice",
+            "HostMemUsedPercent",
+            {
+              "label": "HostMemUsedPercent",
+              "color": "#17becf"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{CWAgent,InstanceId} MetricName=\"mem_used_percent\" InstanceId=\"i-08a1861d65efccb7f\"', 'Average', 60)",
+              "label": "CWAgent mem",
+              "id": "e0",
+              "period": 60
+            }
+          ]
         ]
       }
     },
@@ -97,9 +178,21 @@
         "view": "timeSeries",
         "stat": "Average",
         "period": 60,
-        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
         "metrics": [
-          [ "Lattice", "HostDiskUsedPercent", { "label": "HostDiskUsedPercent", "color": "#bcbd22" } ]
+          [
+            "Lattice",
+            "HostDiskUsedPercent",
+            {
+              "label": "HostDiskUsedPercent",
+              "color": "#bcbd22"
+            }
+          ]
         ]
       }
     },
@@ -116,8 +209,34 @@
         "stat": "Sum",
         "period": 60,
         "metrics": [
-          [ "Lattice", "ConsoleApiRequests", "Method", "GET", "Route", "/api/status", "Status", "200", { "label": "GET /api/status", "color": "#1f77b4" } ],
-          [ ".", ".", "Method", "POST", "Route", "/api/ai/assist", "Status", "200", { "label": "POST /api/ai/assist", "color": "#ff7f0e" } ]
+          [
+            "Lattice",
+            "ConsoleApiRequests",
+            "Method",
+            "GET",
+            "Route",
+            "/api/status",
+            "Status",
+            "200",
+            {
+              "label": "GET /api/status",
+              "color": "#1f77b4"
+            }
+          ],
+          [
+            ".",
+            ".",
+            "Method",
+            "POST",
+            "Route",
+            "/api/ai/assist",
+            "Status",
+            "200",
+            {
+              "label": "POST /api/ai/assist",
+              "color": "#ff7f0e"
+            }
+          ]
         ]
       }
     },
@@ -134,8 +253,34 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "Lattice", "ConsoleApiLatencyMs", "Method", "GET", "Route", "/api/status", "Status", "200", { "label": "GET /api/status", "color": "#1f77b4" } ],
-          [ ".", ".", "Method", "POST", "Route", "/api/ai/assist", "Status", "200", { "label": "POST /api/ai/assist", "color": "#ff7f0e" } ]
+          [
+            "Lattice",
+            "ConsoleApiLatencyMs",
+            "Method",
+            "GET",
+            "Route",
+            "/api/status",
+            "Status",
+            "200",
+            {
+              "label": "GET /api/status",
+              "color": "#1f77b4"
+            }
+          ],
+          [
+            ".",
+            ".",
+            "Method",
+            "POST",
+            "Route",
+            "/api/ai/assist",
+            "Status",
+            "200",
+            {
+              "label": "POST /api/ai/assist",
+              "color": "#ff7f0e"
+            }
+          ]
         ]
       }
     },
@@ -151,7 +296,15 @@
         "view": "timeSeries",
         "stat": "Average",
         "period": 60,
-        "metrics": [ [ "Lattice", "WorkersOnline", { "color": "#2ca02c" } ] ]
+        "metrics": [
+          [
+            "Lattice",
+            "WorkersOnline",
+            {
+              "color": "#2ca02c"
+            }
+          ]
+        ]
       }
     },
     {
@@ -167,8 +320,20 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "Lattice", "TasksWaiting", { "color": "#1f77b4" } ],
-          [ ".", "TasksRunning", { "color": "#ff7f0e" } ]
+          [
+            "Lattice",
+            "TasksWaiting",
+            {
+              "color": "#1f77b4"
+            }
+          ],
+          [
+            ".",
+            "TasksRunning",
+            {
+              "color": "#ff7f0e"
+            }
+          ]
         ]
       }
     },
@@ -184,7 +349,15 @@
         "view": "timeSeries",
         "stat": "Average",
         "period": 60,
-        "metrics": [ [ "Lattice", "JobDurationSec", { "color": "#9467bd" } ] ]
+        "metrics": [
+          [
+            "Lattice",
+            "JobDurationSec",
+            {
+              "color": "#9467bd"
+            }
+          ]
+        ]
       }
     },
     {
@@ -200,8 +373,21 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "Lattice", "ReclaimRate", { "color": "#d62728" } ],
-          [ ".", "ReclaimEvents", { "stat": "Sum", "color": "#8c564b" } ]
+          [
+            "Lattice",
+            "ReclaimRate",
+            {
+              "color": "#d62728"
+            }
+          ],
+          [
+            ".",
+            "ReclaimEvents",
+            {
+              "stat": "Sum",
+              "color": "#8c564b"
+            }
+          ]
         ]
       }
     },
@@ -218,8 +404,24 @@
         "stat": "Sum",
         "period": 60,
         "metrics": [
-          [ "AWS/Bedrock", "Invocations", "ModelId", "amazon.nova-lite-v1:0", { "color": "#1f77b4" } ],
-          [ ".", "InvocationClientErrors", ".", ".", { "color": "#d62728" } ]
+          [
+            "AWS/Bedrock",
+            "Invocations",
+            "ModelId",
+            "amazon.nova-lite-v1:0",
+            {
+              "color": "#1f77b4"
+            }
+          ],
+          [
+            ".",
+            "InvocationClientErrors",
+            ".",
+            ".",
+            {
+              "color": "#d62728"
+            }
+          ]
         ]
       }
     },
@@ -236,7 +438,15 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "AWS/Bedrock", "InvocationLatency", "ModelId", "amazon.nova-lite-v1:0", { "color": "#ff7f0e" } ]
+          [
+            "AWS/Bedrock",
+            "InvocationLatency",
+            "ModelId",
+            "amazon.nova-lite-v1:0",
+            {
+              "color": "#ff7f0e"
+            }
+          ]
         ]
       }
     },
@@ -253,8 +463,24 @@
         "stat": "Sum",
         "period": 60,
         "metrics": [
-          [ "AWS/Bedrock", "InputTokenCount", "ModelId", "amazon.nova-lite-v1:0", { "color": "#2ca02c" } ],
-          [ ".", "OutputTokenCount", ".", ".", { "color": "#9467bd" } ]
+          [
+            "AWS/Bedrock",
+            "InputTokenCount",
+            "ModelId",
+            "amazon.nova-lite-v1:0",
+            {
+              "color": "#2ca02c"
+            }
+          ],
+          [
+            ".",
+            "OutputTokenCount",
+            ".",
+            ".",
+            {
+              "color": "#9467bd"
+            }
+          ]
         ]
       }
     },
@@ -271,7 +497,15 @@
         "stat": "Sum",
         "period": 300,
         "metrics": [
-          [ "AWS/ECR", "RepositoryPullCount", "RepositoryName", "lattice-engine", { "color": "#17becf" } ]
+          [
+            "AWS/ECR",
+            "RepositoryPullCount",
+            "RepositoryName",
+            "lattice-engine",
+            {
+              "color": "#17becf"
+            }
+          ]
         ]
       }
     },
@@ -288,7 +522,14 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "Lattice", "S3TotalBytes", { "label": "S3TotalBytes", "color": "#1f77b4" } ]
+          [
+            "Lattice",
+            "S3TotalBytes",
+            {
+              "label": "S3TotalBytes",
+              "color": "#1f77b4"
+            }
+          ]
         ]
       }
     },
@@ -305,7 +546,14 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ "Lattice", "S3ObjectCount", { "label": "S3ObjectCount", "color": "#2ca02c" } ]
+          [
+            "Lattice",
+            "S3ObjectCount",
+            {
+              "label": "S3ObjectCount",
+              "color": "#2ca02c"
+            }
+          ]
         ]
       }
     }
