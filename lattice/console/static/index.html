@@ -3,46 +3,75 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lattice</title>
-  <link rel="stylesheet" href="/static/css/console.css" />
+  <title>Lattice Topology</title>
+  <link rel="stylesheet" href="/static/css/console.css?v=3" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Syne:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
-  <header class="top">
-    <div class="brand">Lattice</div>
-    <div class="meta" id="meta">connecting…</div>
-  </header>
+  <div class="shell">
+    <header class="bar" role="banner">
+      <div class="bar-left">
+        <h1 class="product">Lattice</h1>
+        <p class="tagline">Cluster topology</p>
+      </div>
+      <div class="bar-center" id="statusLine" aria-live="polite">Connecting to gateway…</div>
+      <div class="bar-right toolbar" role="toolbar" aria-label="Viewport controls">
+        <button type="button" id="btnZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+        <span id="zoomLabel" class="zoom-label">100%</span>
+        <button type="button" id="btnZoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" id="btnResetView" title="Reset view" aria-label="Reset view">Reset</button>
+        <button type="button" id="btnFit" title="Fit nodes" aria-label="Fit all nodes">Fit</button>
+      </div>
+    </header>
 
-  <main class="stage">
-    <section class="fabric" aria-label="Cluster fabric">
-      <svg id="links" class="links"></svg>
-      <div id="nodes" class="nodes"></div>
-    </section>
+    <div class="workspace">
+      <section class="viewport" id="viewport" aria-label="Topology canvas" tabindex="0">
+        <div class="hint" id="hint">Scroll to zoom · drag empty space to pan · drag nodes to rearrange</div>
+        <div class="world" id="world">
+          <svg class="wires" id="wires" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div class="nodes" id="nodes" role="list"></div>
+        </div>
+      </section>
 
-    <aside class="rail">
-      <section>
-        <h2>Workers</h2>
-        <ul id="workers"></ul>
-      </section>
-      <section>
-        <h2>Users</h2>
-        <ul id="users"></ul>
-      </section>
-      <section>
-        <h2>Queue</h2>
-        <p id="queue" class="mono">waiting 0 · running 0</p>
-        <ul id="jobs"></ul>
-      </section>
-      <section class="ai">
-        <h2>AI assist</h2>
-        <textarea id="prompt" rows="3" placeholder="Describe the job you want to run…"></textarea>
-        <button id="ask" type="button">Ask Bedrock</button>
-        <pre id="advice" class="advice"></pre>
-      </section>
-    </aside>
-  </main>
+      <aside class="inspector" aria-label="Cluster inspector">
+        <section>
+          <h2>Legend</h2>
+          <ul class="legend" role="list">
+            <li><span class="swatch gateway"></span> Gateway</li>
+            <li><span class="swatch campus"></span> Campus worker</li>
+            <li><span class="swatch cloud"></span> Cloud / MPI worker</li>
+            <li><span class="swatch user"></span> Submitter</li>
+            <li><span class="swatch active"></span> Active job traffic</li>
+          </ul>
+        </section>
 
-  <script src="/static/js/console.js"></script>
+        <section>
+          <h2>Workers</h2>
+          <ul id="workers" role="list"></ul>
+        </section>
+
+        <section>
+          <h2>Submitters</h2>
+          <ul id="users" role="list"></ul>
+        </section>
+
+        <section>
+          <h2>Jobs</h2>
+          <p id="queue" class="muted">Waiting 0 · Running 0</p>
+          <ul id="jobs" role="list"></ul>
+        </section>
+
+        <section>
+          <h2>Advisor</h2>
+          <label class="sr-only" for="prompt">Job description for Bedrock</label>
+          <textarea id="prompt" rows="3" placeholder="Example: 8-chunk heat2d, campus only, 2 minute deadline"></textarea>
+          <button type="button" id="ask">Ask Bedrock</button>
+          <pre id="advice" class="advice" aria-live="polite"></pre>
+        </section>
+      </aside>
+    </div>
+  </div>
+  <script src="/static/js/console.js?v=3"></script>
 </body>
 </html>
