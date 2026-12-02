@@ -8,10 +8,6 @@ Campus HPC grid for coursework. Donated laptops run OpenMP shards. An EC2 gatewa
 
 <p align="center"><em>Live topology console: Bob and Eliza submit, the gateway routes shards, campus workers compute, results flow back.</em></p>
 
-<p align="center">
-  <img src="docs/images/console-hero.png" alt="Lattice Packet Tracer-style topology UI with TRAFFIC ACTIVE" width="920" />
-</p>
-
 ## Features
 
 | Capability | Detail |
