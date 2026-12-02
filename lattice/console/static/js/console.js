@@ -12,7 +12,8 @@
   const zoomLabel = document.getElementById("zoomLabel");
 
   const POS_KEY = "lattice.topology.positions.v2";
-  const TRAFFIC_HOLD_MS = 12000;
+  const TRAFFIC_HOLD_MS = 22000;
+  const RECENT_JOB_MS = 45000;
 
   const state = {
     scale: 1,
@@ -110,13 +111,22 @@
     const jobs = topo.jobs || [];
     const pending = (topo.queue && topo.queue.pending) || [];
     const assigned = (topo.queue && topo.queue.assigned) || [];
+    const nowSec = Date.now() / 1000;
     const running = jobs.some((j) => !j.finished && (j.done || 0) < (j.total || 0));
+    const recent = jobs.some((j) => {
+      const fin = Number(j.finished_at || 0);
+      return fin > 0 && (nowSec - fin) * 1000 < RECENT_JOB_MS;
+    });
     const sig = jobs.map((j) => `${j.job_id}:${j.done}/${j.total}:${j.finished}`).join("|")
       + `|p${pending.length}|a${assigned.length}`;
     if (running || pending.length || assigned.length) {
-      bumpTraffic();
+      bumpTraffic(TRAFFIC_HOLD_MS);
+    } else if (recent) {
+      bumpTraffic(Math.min(TRAFFIC_HOLD_MS, RECENT_JOB_MS));
     } else if (sig !== state.lastJobSig && state.lastJobSig) {
-      // Job state changed (likely completed) — keep replaying traffic briefly
+      bumpTraffic(TRAFFIC_HOLD_MS);
+    } else if (!state.lastJobSig && jobs.length) {
+      // First paint after work already finished — still show fabric once
       bumpTraffic(TRAFFIC_HOLD_MS);
     }
     state.lastJobSig = sig;
@@ -254,14 +264,13 @@
         };
       });
 
-    let lines = "";
-    state.edges.forEach((e) => {
-      const active = trafficActive();
-      lines += `<line class="wire${active ? " active" : ""}" data-edge="${esc(e.id)}" x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" />`;
-    });
-    // Keep a packet layer group
-    lines += `<g id="packetLayer"></g>`;
-    wiresEl.innerHTML = lines;
+    const active = trafficActive();
+    wiresEl.setAttribute("viewBox", "0 0 4000 3000");
+    wiresEl.setAttribute("width", "4000");
+    wiresEl.setAttribute("height", "3000");
+    wiresEl.innerHTML = state.edges.map((e) =>
+      `<line class="wire${active ? " active" : ""}" data-edge="${esc(e.id)}" x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" />`
+    ).join("") + `<g id="packetLayer"></g>`;
   }
 
   function drawPackets(now) {
@@ -269,7 +278,6 @@
     if (!layer) return;
     if (!trafficActive()) {
       layer.innerHTML = "";
-      // clear active class when quiet
       wiresEl.querySelectorAll(".wire.active").forEach((el) => el.classList.remove("active"));
       return;
     }
@@ -278,25 +286,27 @@
     const t = now / 1000;
     let svg = "";
     state.edges.forEach((e, edgeIdx) => {
-      // Users: submit uplink + result downlink
-      // Workers: shard outbound + result inbound
+      // Users: job uplink + result downlink. Workers: shard out + result in.
       const streams = e.role === "user"
         ? [
-            { dir: 1, color: "#c9853a", speed: 0.55, count: 3 },  // user -> gateway
-            { dir: -1, color: "#e6c35c", speed: 0.7, count: 2 }, // gateway -> user
+            { dir: 1, color: "#f0a04b", speed: 0.45, count: 4, label: "JOB", r: 7 },
+            { dir: -1, color: "#f5d76e", speed: 0.55, count: 3, label: "RES", r: 6 },
           ]
         : [
-            { dir: 1, color: "#3cb371", speed: 0.65, count: 3 }, // gateway -> worker
-            { dir: -1, color: "#d4a35c", speed: 0.8, count: 3 }, // worker -> gateway
+            { dir: 1, color: "#3dcf7a", speed: 0.5, count: 4, label: "SHARD", r: 7 },
+            { dir: -1, color: "#e0b15a", speed: 0.62, count: 4, label: "OUT", r: 6 },
           ];
 
       streams.forEach((stream, sIdx) => {
         for (let i = 0; i < stream.count; i++) {
-          const phase = (t * stream.speed + i / stream.count + edgeIdx * 0.13 + sIdx * 0.37) % 1;
+          const phase = (t * stream.speed + i / stream.count + edgeIdx * 0.11 + sIdx * 0.29) % 1;
           const u = stream.dir === 1 ? phase : 1 - phase;
           const x = e.x1 + (e.x2 - e.x1) * u;
           const y = e.y1 + (e.y2 - e.y1) * u;
-          svg += `<circle class="packet" r="4" cx="${x}" cy="${y}" fill="${stream.color}"></circle>`;
+          svg += `<circle class="packet" r="${stream.r}" cx="${x}" cy="${y}" fill="${stream.color}"></circle>`;
+          if (i === 0) {
+            svg += `<text class="packet-label" x="${x + 10}" y="${y - 10}">${stream.label}</text>`;
+          }
         }
       });
     });

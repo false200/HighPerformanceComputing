@@ -168,17 +168,29 @@ html, body {
   stroke-width: 2;
 }
 .wire.active {
-  stroke: #8a9a5b;
-  stroke-width: 2.5;
-  stroke-dasharray: 10 8;
-  animation: dash 0.55s linear infinite;
+  stroke: #c9b45a;
+  stroke-width: 3;
+  stroke-dasharray: 12 9;
+  animation: dash 0.4s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(201, 180, 90, 0.55));
 }
 .packet {
   stroke: #0b0f14;
-  stroke-width: 1;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 4px rgba(255, 220, 120, 0.85));
+}
+.packet-label {
+  fill: #f2e6c0;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #0b0f14;
+  stroke-width: 3px;
+  pointer-events: none;
 }
 @keyframes dash {
-  to { stroke-dashoffset: -36; }
+  to { stroke-dashoffset: -42; }
 }
 
 .nodes {

@@ -528,6 +528,7 @@ class Coordinator:
                     "done": j.done,
                     "total": j.total,
                     "finished": j.finished,
+                    "finished_at": j.finished_at,
                     "insight": j.insight,
                 }
             )
