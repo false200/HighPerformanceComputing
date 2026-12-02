@@ -14,13 +14,14 @@
   const POS_KEY = "lattice.topology.positions.v1";
   const state = {
     scale: 1,
-    panX: 80,
-    panY: 60,
+    panX: 0,
+    panY: 0,
     positions: loadPositions(),
     draggingNode: null,
     panning: false,
     panOrigin: null,
     lastTopo: null,
+    didInitialFit: false,
   };
 
   function esc(s) {
@@ -288,33 +289,40 @@
     setZoom(state.scale * factor, e.clientX - rect.left, e.clientY - rect.top);
   }, { passive: false });
 
-  document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(state.scale * 1.15));
-  document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(state.scale / 1.15));
-  document.getElementById("btnResetView").addEventListener("click", () => {
-    state.scale = 1;
-    state.panX = 80;
-    state.panY = 60;
-    applyTransform();
-  });
-  document.getElementById("btnFit").addEventListener("click", () => {
+  function fitToNodes() {
     const ids = Object.keys(state.positions);
     if (!ids.length) return;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     ids.forEach((id) => {
       const p = state.positions[id];
-      minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
-      maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
     });
     const rect = viewport.getBoundingClientRect();
-    const pad = 120;
-    const w = Math.max(maxX - minX, 200);
-    const h = Math.max(maxY - minY, 200);
+    if (rect.width < 40 || rect.height < 40) return;
+    const pad = 160;
+    const w = Math.max(maxX - minX, 240);
+    const h = Math.max(maxY - minY, 240);
     const sx = (rect.width - pad) / w;
     const sy = (rect.height - pad) / h;
-    state.scale = Math.min(1.6, Math.max(0.4, Math.min(sx, sy)));
+    state.scale = Math.min(1.35, Math.max(0.45, Math.min(sx, sy)));
     state.panX = (rect.width - (minX + maxX) * state.scale) / 2;
     state.panY = (rect.height - (minY + maxY) * state.scale) / 2;
     applyTransform();
+  }
+
+  document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(state.scale * 1.15));
+  document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(state.scale / 1.15));
+  document.getElementById("btnResetView").addEventListener("click", () => {
+    fitToNodes();
+  });
+  document.getElementById("btnFit").addEventListener("click", () => {
+    fitToNodes();
   });
 
   document.getElementById("ask").addEventListener("click", async () => {
@@ -349,6 +357,12 @@
       state.lastTopo = topo;
       renderLists(topo);
       renderTopology(topo);
+      if (!state.didInitialFit) {
+        requestAnimationFrame(() => {
+          fitToNodes();
+          state.didInitialFit = true;
+        });
+      }
     } catch (err) {
       statusLine.textContent = String(err);
     }
@@ -357,4 +371,7 @@
   applyTransform();
   tick();
   setInterval(tick, 2000);
+  window.addEventListener("resize", () => {
+    if (state.didInitialFit) fitToNodes();
+  });
 })();
