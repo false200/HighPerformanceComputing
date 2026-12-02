@@ -15,7 +15,7 @@ class UserInfo:
 
 
 class UserRegistry:
-    def __init__(self, timeout_sec: float = 25.0):
+    def __init__(self, timeout_sec: float = 60.0):
         self.timeout_sec = timeout_sec
         self.users: Dict[str, UserInfo] = {}
 
