@@ -27,7 +27,7 @@
     {
       "Sid": "CloudWatch",
       "Effect": "Allow",
-      "Action": ["cloudwatch:PutMetricData", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Action": ["cloudwatch:PutMetricData","cloudwatch:ListMetrics","cloudwatch:GetMetricData", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
       "Resource": "*"
     },
     {
@@ -57,3 +57,4 @@
     }
   ]
 }
+

@@ -130,14 +130,17 @@ def run_mpi(mode: str, spec: Dict[str, Any]) -> Dict[str, Any]:
             "np": np,
             "note": "mpi binary missing — emulated",
         }
-    cmd = ["mpirun", "-np", str(np), str(bin_path), mode]
+    mpirun = "/usr/lib64/openmpi/bin/mpirun" if Path("/usr/lib64/openmpi/bin/mpirun").is_file() else "mpirun"
+    cmd = [mpirun, "--oversubscribe", "-np", str(np), str(bin_path), mode]
     if "grid" in spec:
         cmd.extend(["--grid", str(spec["grid"])])
     if "steps" in spec:
         cmd.extend(["--steps", str(spec["steps"])])
     if "n" in spec:
         cmd.extend(["--n", str(spec["n"])])
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    env = os.environ.copy()
+    env["PATH"] = "/usr/lib64/openmpi/bin:" + env.get("PATH", "")
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr or proc.stdout or f"mpi exit {proc.returncode}")
     line = proc.stdout.strip().splitlines()[-1]

@@ -380,6 +380,16 @@ class Coordinator:
     def _task_result(self, msg: Dict[str, Any]) -> Dict[str, Any]:
         tid = str(msg.get("task_id") or "")
         result = dict(msg.get("result") or {})
+        if msg.get("ok") is False or result.get("error"):
+            task = self.scheduler.tasks.get(tid)
+            if task and task.status == "assigned":
+                task.status = "waiting"
+                task.worker_id = None
+                task.retries += 1
+                if task.retries <= self.scheduler.max_retries:
+                    return make(MessageType.TASK_ACK, ok=True, requeued=True)
+                task.status = "failed"
+            return make(MessageType.TASK_ACK, ok=False, error=result.get("error") or msg.get("error"))
         job = self.scheduler.complete_task(tid, result)
         if job and job.finished:
             merged = self._merge_results(job)
