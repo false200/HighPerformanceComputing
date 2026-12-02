@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gateway bootstrap (AL2023). Expects IAM role with S3/ECR/CW/Bedrock.
+# Optional fresh-instance bootstrap (AL2023). Prefer deploy/deploy.ps1 for day-to-day sync.
 set -euo pipefail
 REGION="${AWS_REGION:-us-east-1}"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
@@ -7,7 +7,7 @@ BUCKET="lattice-${ACCOUNT}-${REGION}"
 TOKEN="${HPC_JOIN_TOKEN:-lattice-dev-token}"
 EIP="$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4 || true)"
 
-dnf -y install git gcc-c++ python3 python3-pip libgomp docker || yum -y install git gcc-c++ python3 python3-pip docker
+dnf -y install git gcc-c++ python3 python3-pip libgomp docker || true
 systemctl enable --now docker || true
 
 cd /opt
@@ -22,10 +22,10 @@ export HPC_JOIN_TOKEN="$TOKEN"
 export LATTICE_S3_BUCKET="$BUCKET"
 export LATTICE_ADVERTISE_HOST="$EIP"
 export PYTHONPATH=/opt/lattice
+export AWS_REGION="$REGION"
 
 CFG=config/aws.yaml
 if [ ! -f "$CFG" ]; then CFG=config/default.yaml; fi
-pkill -f lattice.coordinator || true
-pkill -f lattice.console || true
+pkill -f 'python3 -m lattice' || true
 nohup python3 -m lattice.coordinator --config "$CFG" >/var/log/lattice-coordinator.log 2>&1 &
-nohup python3 -m lattice.console --master 127.0.0.1:9100 --port 8080 --token "$TOKEN" >/var/log/lattice-console.log 2>&1 &
+nohup python3 -m lattice.console --master 127.0.0.1:9100 --port 8080 --token "$TOKEN" --region "$REGION" >/var/log/lattice-console.log 2>&1 &

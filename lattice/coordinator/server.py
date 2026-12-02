@@ -8,14 +8,11 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKEND = Path(__file__).resolve().parents[1]
-if str(BACKEND) not in sys.path:
-    sys.path.insert(0, str(BACKEND))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

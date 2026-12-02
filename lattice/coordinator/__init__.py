@@ -1,1 +1,1 @@
-"""Coordinator (= AWS gateway master)."""
+"""Coordinator process (AWS gateway master)."""

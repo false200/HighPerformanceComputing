@@ -30,17 +30,21 @@ async def rpc(host: str, port: int, msg: Dict[str, Any], timeout: float = 30.0) 
         await writer.wait_closed()
 
 
-def token_of(args: argparse.Namespace) -> str:
+def _token(args: argparse.Namespace) -> str:
     return (args.token or os.environ.get("HPC_JOIN_TOKEN") or "").strip()
 
 
 async def submit_flow(args: argparse.Namespace) -> int:
     host, port_s = args.master.split(":")
     port = int(port_s)
-    tok = token_of(args)
+    tok = _token(args)
     user_id = args.user_id or uuid.uuid4().hex[:8]
 
-    await rpc(host, port, make(MessageType.USER_HELLO, user_id=user_id, name=args.name or user_id, token=tok))
+    await rpc(
+        host,
+        port,
+        make(MessageType.USER_HELLO, user_id=user_id, name=args.name or user_id, token=tok),
+    )
 
     package_id = None
     params: Dict[str, Any] = {}
@@ -50,7 +54,11 @@ async def submit_flow(args: argparse.Namespace) -> int:
             Path(args.train).name: base64.b64encode(Path(args.train).read_bytes()).decode("ascii"),
             Path(args.csv).name: base64.b64encode(Path(args.csv).read_bytes()).decode("ascii"),
         }
-        put = await rpc(host, port, make(MessageType.PACKAGE_PUT, files=files, meta={"kind": "userjob"}, token=tok))
+        put = await rpc(
+            host,
+            port,
+            make(MessageType.PACKAGE_PUT, files=files, meta={"kind": "userjob"}, token=tok),
+        )
         if not put or not put.get("ok"):
             print("package failed:", put)
             return 1
@@ -85,9 +93,9 @@ async def submit_flow(args: argparse.Namespace) -> int:
     if not sub or not sub.get("ok"):
         print("submit failed:", sub)
         return 1
+
     job_id = sub["job_id"]
     print(f"submitted {job_id} tasks={sub.get('tasks')}")
-
     t0 = time.time()
     while time.time() - t0 < args.timeout:
         st = await rpc(host, port, make(MessageType.JOB_STATUS, job_id=job_id, token=tok))
@@ -107,7 +115,11 @@ async def submit_flow(args: argparse.Namespace) -> int:
 def main() -> None:
     p = argparse.ArgumentParser(description="Lattice job client")
     p.add_argument("--master", default="127.0.0.1:9100")
-    p.add_argument("--kernel", default="heat2d", choices=["heat2d", "batch", "irregular", "userjob", "mpi_heat", "mpi_matmul"])
+    p.add_argument(
+        "--kernel",
+        default="heat2d",
+        choices=["heat2d", "batch", "irregular", "userjob", "mpi_heat", "mpi_matmul"],
+    )
     p.add_argument("--policy", default="hybrid", choices=["hybrid", "campus_only", "cloud_only"])
     p.add_argument("--chunks", type=int, default=8)
     p.add_argument("--deadline", type=float, default=120.0)

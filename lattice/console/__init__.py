@@ -1,1 +1,1 @@
-"""Live Lattice console."""
+"""Live console HTTP API and static UI."""

@@ -2,30 +2,24 @@ bin/
 __pycache__/
 *.pyc
 .pytest_cache/
+.venv/
+venv/
+*.exe
+
 data/logs/*
 data/checkpoints/*
 data/results/*
 !data/logs/.gitkeep
 !data/checkpoints/.gitkeep
 !data/results/.gitkeep
-experiments/out/*
-!experiments/out/.gitkeep
-docs/images/gif_frames/
-.venv/
-venv/
-*.exe
 
-# Spec / scratch (keep out of the public tree)
-*.pdf
-pdf_extract.txt
-.pdf_extract.txt
-qa/
-
-# Per-laptop donation prefs (written by Connect.bat)
+# Local / generated AWS state
 config/worker_local.yaml
-# Local AWS deploy output (instance id / public IP)
 config/aws_gateway_local.yaml
 config/aws.yaml
-# EC2 private keys — never commit
+
+# Secrets
 key/
 *.pem
+*.pdf
+qa/

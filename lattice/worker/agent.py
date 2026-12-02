@@ -9,9 +9,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
-PKG = Path(__file__).resolve().parents[1]
-if str(PKG) not in sys.path:
-    sys.path.insert(0, str(PKG.parent))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
 from lattice.worker.consent import ensure_consent
@@ -48,16 +47,17 @@ class WorkerAgent:
             self.host, self.port, limit=MAX_MESSAGE_BYTES
         )
         cores = os.cpu_count() or 1
-        reg = make(
-            MessageType.REGISTER,
-            worker_id=self.worker_id,
-            kind=self.kind,
-            name=self.name,
-            cores=cores,
-            memory_mb=4096,
-            token=self.token,
+        await self._send(
+            make(
+                MessageType.REGISTER,
+                worker_id=self.worker_id,
+                kind=self.kind,
+                name=self.name,
+                cores=cores,
+                memory_mb=4096,
+                token=self.token,
+            )
         )
-        await self._send(reg)
         reply = await self._recv()
         if not reply or not reply.get("ok"):
             raise SystemExit(f"register failed: {reply}")
@@ -70,8 +70,7 @@ class WorkerAgent:
                 msg = await self._recv()
                 if msg is None:
                     break
-                mtype = msg.get("type")
-                if mtype == MessageType.TASK_ASSIGN.value:
+                if msg.get("type") == MessageType.TASK_ASSIGN.value:
                     await self._handle_task(msg)
         finally:
             hb.cancel()
@@ -127,12 +126,12 @@ class WorkerAgent:
         )
 
     async def _send(self, msg: Dict[str, Any]) -> None:
-        assert self._writer
+        assert self._writer is not None
         self._writer.write(encode(msg))
         await self._writer.drain()
 
     async def _recv(self) -> Optional[Dict[str, Any]]:
-        assert self._reader
+        assert self._reader is not None
         line = await self._reader.readline()
         if not line:
             return None

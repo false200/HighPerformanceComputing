@@ -1,33 +1,84 @@
 # Lattice architecture
 
-Consent-driven campus grid with OpenMP on donated peers, MPI on AWS VPC overflow, and a thin AI advisor on the gateway.
+Consent-driven campus grid: donated peers run OpenMP shards; an EC2 gateway coordinates work, stores artifacts on S3, and runs tightly coupled MPI only inside the VPC. Bedrock advises operators; it never schedules tasks.
 
-## Roles
+![Lattice architecture](images/lattice-architecture.jpg)
 
-| Piece | Role |
-|-------|------|
-| Campus `Worker.bat` | OpenMP / userjob shards, consent, reclaim |
-| `User.bat` | Upload `train.py`+CSV or submit kernels |
-| EC2 gateway | Coordinator + console + Bedrock + CloudWatch |
-| ECR `lattice-engine` | Image for gateway workers / MPI peers |
+## System context
+
+```mermaid
+flowchart LR
+  subgraph campus [Campus]
+    User[User.bat]
+    Worker[Worker.bat OpenMP]
+  end
+  subgraph aws [AWS us-east-1]
+    EIP[Elastic IP feature]
+    EC2[EC2 Gateway]
+    ECR[ECR lattice-engine]
+    S3[S3]
+    CW[CloudWatch]
+    BR[Bedrock]
+    MPI[MPI peers]
+  end
+  User -->|package + JOB_SUBMIT| EC2
+  Worker -->|REGISTER HEARTBEAT shards| EC2
+  EIP --> EC2
+  EC2 --> S3
+  EC2 --> CW
+  EC2 --> BR
+  ECR --> EC2
+  ECR --> MPI
+  EC2 -->|burst| MPI
+```
+
+## Components
+
+| Component | Responsibility |
+|-----------|----------------|
+| `lattice.coordinator` | Auth, packages, partition, schedule, reclaim, burst, metrics, Bedrock hooks |
+| `lattice.worker` | Consent, QoS, OpenMP / userjob / MPI runners |
+| `lattice.console` | Topology UI + `/api/status` + `/api/ai/assist` |
+| `lattice.client` | CLI submit path used by `User.bat` |
+| `native/omp_kernels.cpp` | Shared-memory OpenMP kernels |
+| `native/mpi_kernels.cpp` | VPC MPI kernels (`mpi_heat`, `mpi_matmul`) |
+
+## Runtime ports
+
+| Port | Process |
+|------|---------|
+| TCP `9100` | Coordinator protocol |
+| HTTP `8080` | Console |
+| `80` / `443` | Optional Caddy + nip.io HTTPS |
+
+## Job path
+
+1. User uploads package (`PACKAGE_PUT`) → local disk or S3.  
+2. `JOB_SUBMIT` partitions work (or one MPI task). Rejects if no workers (except MPI burst path).  
+3. Peer-first assignment to campus OpenMP workers.  
+4. Heartbeat miss / `LEAVE` requeues shards (reclaim).  
+5. Optional EC2 burst from ECR under policy pressure.  
+6. Results merge → S3 + Bedrock summary → console.
+
+## Parallelism rules
+
+- **OpenMP** — inside one machine (campus or cloud worker).  
+- **MPI** — only among AWS VPC peers (stable network).  
+- Cross-campus distribution is a **task queue**, not MPI.
+
+## AWS services
+
+| Service | Role |
+|---------|------|
+| EC2 | Gateway (+ optional MPI/cloud workers) |
+| VPC / security groups | Network isolation (default VPC) |
+| Elastic IP | **Feature** of EC2/VPC — stable public address |
+| IAM | Instance role for S3, ECR, CloudWatch, Bedrock, EC2 |
+| ECR | `lattice-engine` image |
 | S3 | Packages, checkpoints, results |
-| Elastic IP | Stable public endpoint |
-| MPI pool | Tightly coupled `mpi_heat` / `mpi_matmul` |
+| CloudWatch | Custom `Lattice` metrics + dashboard |
+| Bedrock | Assist / explain / summarize via IAM (no API key in code) |
 
-## Data path
+## Auth
 
-1. User uploads package → S3/local via coordinator  
-2. Job partitioned into shards (or one MPI task)  
-3. Campus OpenMP peers take peer-first work  
-4. Reclaim → requeue; optional AWS burst  
-5. Results merged → S3 + Bedrock summary → console  
-
-## Parallelism
-
-- **OpenMP** — inside each campus/cloud shard (`native/omp_kernels.cpp`)  
-- **MPI** — across AWS ranks only (`native/mpi_kernels.cpp`)  
-- **Never** MPI over campus Wi‑Fi  
-
-## AI
-
-Bedrock (`amazon.nova-lite-v1:0`) assists submit, explains reclaim, summarizes finished jobs. It does not schedule tasks.
+Join token (`HPC_JOIN_TOKEN`) on protocol messages. Bedrock and AWS APIs use the EC2 instance role (`LatticeGatewayRole`), not embedded keys.

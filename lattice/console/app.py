@@ -10,13 +10,14 @@ from pathlib import Path
 from flask import Flask, g, jsonify, request, send_from_directory
 
 ROOT = Path(__file__).resolve().parents[2]
+STATIC = Path(__file__).resolve().parent / "static"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lattice.coordinator.cloudwatch_metrics import CloudWatchSink
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
 
-app = Flask(__name__, static_folder=str(Path(__file__).resolve().parent / "static"), static_url_path="/static")
+app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
 MASTER = ("127.0.0.1", 9100)
 JOIN_TOKEN = ""
 CW: CloudWatchSink | None = None
@@ -47,23 +48,22 @@ def _api_timer_end(resp):
     if CW is None:
         return resp
     path = request.path or ""
-    if not (path.startswith("/api/") or path == "/"):
+    if not path.startswith("/api/"):
         return resp
     elapsed_ms = (time.perf_counter() - getattr(g, "_t0", time.perf_counter())) * 1000.0
-    route = path if path.startswith("/api/") else "static"
     CW.put_metrics(
         [
             ("ConsoleApiRequests", 1.0, "Count"),
             ("ConsoleApiLatencyMs", elapsed_ms, "Milliseconds"),
         ],
-        dims={"Route": route, "Method": request.method, "Status": str(resp.status_code)},
+        dims={"Route": path, "Method": request.method, "Status": str(resp.status_code)},
     )
     return resp
 
 
 @app.get("/")
 def index():
-    return send_from_directory(app.static_folder, "index.html")
+    return send_from_directory(STATIC, "index.html")
 
 
 @app.get("/api/status")

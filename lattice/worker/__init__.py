@@ -1,1 +1,1 @@
-"""Campus / cloud / MPI worker agent."""
+"""Campus, cloud, and MPI worker agents."""

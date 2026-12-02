@@ -10,7 +10,6 @@ class CloudWatchSink:
         self.namespace = namespace
         self.region = region
         self._client = None
-        self._last_flush = 0.0
 
     def _client_lazy(self):
         if self._client is None:
