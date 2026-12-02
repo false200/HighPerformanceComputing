@@ -1,0 +1,310 @@
+{
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 2,
+      "properties": {
+        "markdown": "# Lattice gateway\nEC2 coordinator + console · OpenMP/MPI fabric · S3 · ECR · Bedrock · custom `Lattice` metrics"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "EC2 CPU (%)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stacked": false,
+        "stat": "Average",
+        "period": 60,
+        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "metrics": [
+          [ "AWS/EC2", "CPUUtilization", "InstanceId", "i-08a1861d65efccb7f", { "label": "CPUUtilization", "color": "#ff7f0e" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "EC2 network (bytes)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [ "AWS/EC2", "NetworkIn", "InstanceId", "i-08a1861d65efccb7f", { "label": "NetworkIn", "color": "#1f77b4" } ],
+          [ ".", "NetworkOut", ".", ".", { "label": "NetworkOut", "color": "#2ca02c" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 2,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "EC2 health & CPU credits",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ "AWS/EC2", "StatusCheckFailed", "InstanceId", "i-08a1861d65efccb7f", { "label": "StatusCheckFailed", "color": "#d62728", "stat": "Maximum" } ],
+          [ ".", "CPUCreditBalance", ".", ".", { "label": "CPUCreditBalance", "yAxis": "right", "color": "#9467bd" } ],
+          [ ".", "CPUCreditUsage", ".", ".", { "label": "CPUCreditUsage", "yAxis": "right", "color": "#8c564b" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 8,
+      "width": 4,
+      "height": 6,
+      "properties": {
+        "title": "EC2 memory (%)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "metrics": [
+          [ "CWAgent", "mem_used_percent", "InstanceId", "i-08a1861d65efccb7f", { "label": "mem_used_percent", "color": "#17becf" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 4,
+      "y": 8,
+      "width": 4,
+      "height": 6,
+      "properties": {
+        "title": "EC2 root disk (%)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "yAxis": { "left": { "min": 0, "max": 100 } },
+        "metrics": [
+          [ { "expression": "SEARCH('{CWAgent,InstanceId,path,device,fstype} InstanceId=\"i-08a1861d65efccb7f\" MetricName=\"disk_used_percent\"', 'Average', 60)", "label": "disk_used_percent", "id": "e0", "period": 60 } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 8,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Console API request rate (/api/*)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [ { "expression": "SEARCH('{Lattice,Route,Method,Status} MetricName=\"ConsoleApiRequests\"', 'Sum', 60)", "label": "${PROP('Dim.Route')}", "id": "e1", "period": 60 } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 8,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Console API latency (ms)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ { "expression": "SEARCH('{Lattice,Route,Method,Status} MetricName=\"ConsoleApiLatencyMs\"', 'Average', 60)", "label": "${PROP('Dim.Route')}", "id": "e2", "period": 60 } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 14,
+      "width": 6,
+      "height": 6,
+      "properties": {
+        "title": "Workers online",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [ [ "Lattice", "WorkersOnline", { "color": "#2ca02c" } ] ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 6,
+      "y": 14,
+      "width": 6,
+      "height": 6,
+      "properties": {
+        "title": "Task queue",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ "Lattice", "TasksWaiting", { "color": "#1f77b4" } ],
+          [ ".", "TasksRunning", { "color": "#ff7f0e" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 14,
+      "width": 6,
+      "height": 6,
+      "properties": {
+        "title": "Job duration (sec)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [ [ "Lattice", "JobDurationSec", { "color": "#9467bd" } ] ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 18,
+      "y": 14,
+      "width": 6,
+      "height": 6,
+      "properties": {
+        "title": "Reclaim pressure",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ "Lattice", "ReclaimRate", { "color": "#d62728" } ],
+          [ ".", "ReclaimEvents", { "stat": "Sum", "color": "#8c564b" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 20,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Bedrock invocations (Nova Lite)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [ "AWS/Bedrock", "Invocations", "ModelId", "amazon.nova-lite-v1:0", { "color": "#1f77b4" } ],
+          [ ".", "InvocationClientErrors", ".", ".", { "color": "#d62728" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 20,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Bedrock latency (ms)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ "AWS/Bedrock", "InvocationLatency", "ModelId", "amazon.nova-lite-v1:0", { "color": "#ff7f0e" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 20,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Bedrock tokens",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [ "AWS/Bedrock", "InputTokenCount", "ModelId", "amazon.nova-lite-v1:0", { "color": "#2ca02c" } ],
+          [ ".", "OutputTokenCount", ".", ".", { "color": "#9467bd" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 26,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "ECR image pulls",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Sum",
+        "period": 300,
+        "metrics": [
+          [ "AWS/ECR", "RepositoryPullCount", "RepositoryName", "lattice-engine", { "color": "#17becf" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 26,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "S3 bucket size (bytes)",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 86400,
+        "metrics": [
+          [ "AWS/S3", "BucketSizeBytes", "BucketName", "lattice-431071856957-us-east-1", "StorageType", "StandardStorage", { "color": "#1f77b4" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 26,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "S3 object count",
+        "region": "us-east-1",
+        "view": "timeSeries",
+        "stat": "Average",
+        "period": 86400,
+        "metrics": [
+          [ "AWS/S3", "NumberOfObjects", "BucketName", "lattice-431071856957-us-east-1", "StorageType", "AllStorageTypes", { "color": "#2ca02c" } ]
+        ]
+      }
+    }
+  ]
+}
