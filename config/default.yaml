@@ -2,50 +2,54 @@ master:
   host: "0.0.0.0"
   port: 9100
   dashboard_port: 8080
-  health_port: 9101
-  # Public DNS/IP when master runs on AWS (workers + burst use this)
   advertise_host: null
 
 auth:
-  require_token: false          # true on AWS / enterprise
-  join_token: null              # prefer env HPC_JOIN_TOKEN
+  require_token: true
+  join_token: null   # prefer HPC_JOIN_TOKEN env
 
 scheduling:
-  peer_first: true
   heartbeat_interval_sec: 2.0
-  heartbeat_timeout_sec: 6.0
-  min_campus_peers: 1
-  reclaim_rate_threshold: 0.3
+  heartbeat_timeout_sec: 8.0
   max_cloud_vms: 2
-  cloud_idle_timeout_sec: 15.0
-  default_deadline_sec: 120.0
-  # Ray-inspired (adapted, not Ray itself)
-  max_retries: 3              # fail task after attempts > max_retries
-  placement: "spread"         # spread | pack
+  cloud_idle_timeout_sec: 45.0
+  default_deadline_sec: 300.0
+  max_retries: 3
+  max_running_jobs: 8
+  peer_first: true
 
 owner_qos:
-  default_cpu_cap_threads: 0   # 0 = use all reported cores
+  default_cpu_cap_threads: 0
   idle_only: false
-  below_normal_priority: true
 
 storage:
-  backend: "local"             # local | s3
+  backend: "local"          # local | s3
   local_root: "data"
-  s3_bucket: "hpc-grid-checkpoints"
-  s3_prefix: "runs/"
-  s3_endpoint_url: null        # set for MinIO / compatible
+  s3_bucket: null
+  s3_prefix: "lattice/"
+  s3_region: "us-east-1"
 
-burst:
-  mode: "local_sim"            # local_sim | aws
-  aws_master_host: null        # public/reachable host or IP for EC2 workers
-  aws_ami: "ami-PLACEHOLDER"
-  aws_instance_type: "t3.micro"
-  aws_region: "us-east-1"
-  aws_security_group: "sg-PLACEHOLDER"
-  aws_subnet: "subnet-PLACEHOLDER"
-  worker_image: "hpc-grid-worker:latest"
+aws:
+  region: "us-east-1"
+  instance_id: null
+  ecr_repo: "lattice-engine"
+  ecr_tag: "latest"
+  mpi_instance_type: "t3.small"
+  mpi_ami: null             # resolved at deploy time
+  security_group: null
+  subnet: null
+  key_name: null
 
-# Built-in OpenMP demos only. ML / user algorithms arrive via upload_job packages.
+cloudwatch:
+  enabled: true
+  namespace: "Lattice"
+  log_group: "/lattice/gateway"
+
+bedrock:
+  enabled: true
+  region: "us-east-1"
+  model_id: "amazon.nova-lite-v1:0"
+
 workloads:
   heat2d:
     grid: 128
@@ -57,17 +61,11 @@ workloads:
   irregular:
     tasks: 24
     max_work: 50000
-
-# Job intake is ALWAYS RabbitMQ (required). Start the broker before the master.
-queue:
-  backend: "rabbitmq"
-  max_running_jobs: 4
-  rabbitmq_url: "amqp://guest:guest@localhost:5672/"
-  rabbitmq_queue: "lattice.jobs"
-
-users:
-  heartbeat_timeout_sec: 20.0
+  mpi_heat:
+    grid: 64
+    steps: 20
+  mpi_matmul:
+    n: 256
 
 logging:
   dir: "data/logs"
-  metrics_csv: "data/logs/metrics.csv"

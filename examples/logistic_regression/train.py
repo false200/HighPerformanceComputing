@@ -31,7 +31,6 @@ def _parse(header: Sequence[str], rows: Sequence[str], label_col: str) -> Tuple[
 
 
 def train_shard(header: List[str], rows: List[str], params: Dict[str, Any]) -> Dict[str, Any]:
-    """Train logistic regression on one CSV shard; return weights for master merge."""
     label_col = str(params.get("label_col") or (header[-1] if header else "label"))
     epochs = int(params.get("epochs", 40))
     lr = float(params.get("lr", 0.08))

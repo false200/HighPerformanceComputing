@@ -1,0 +1,1 @@
+"""Coordinator (= AWS gateway master)."""

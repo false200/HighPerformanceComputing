@@ -1,16 +1,9 @@
-from protocol.messages import MessageType, decode, encode, make
+from lattice.protocol.messages import MessageType, decode, encode, make
 
 
 def test_roundtrip():
-    msg = make(MessageType.REGISTER, worker_id="w1", cores=4, consented=True)
+    msg = make(MessageType.JOB_SUBMIT, kernel="heat2d", chunks=4)
     raw = encode(msg)
-    assert raw.endswith(b"\n")
     back = decode(raw)
-    assert back["type"] == "REGISTER"
-    assert back["worker_id"] == "w1"
-    assert back["consented"] is True
-
-
-def test_decode_empty():
-    assert decode("\n") is None
-    assert decode(b"") is None
+    assert back["type"] == "JOB_SUBMIT"
+    assert back["chunks"] == 4

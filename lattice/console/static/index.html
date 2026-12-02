@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lattice</title>
+  <link rel="stylesheet" href="/static/css/console.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Syne:wght@600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Lattice</div>
+    <div class="meta" id="meta">connecting…</div>
+  </header>
+
+  <main class="stage">
+    <section class="fabric" aria-label="Cluster fabric">
+      <svg id="links" class="links"></svg>
+      <div id="nodes" class="nodes"></div>
+    </section>
+
+    <aside class="rail">
+      <section>
+        <h2>Workers</h2>
+        <ul id="workers"></ul>
+      </section>
+      <section>
+        <h2>Users</h2>
+        <ul id="users"></ul>
+      </section>
+      <section>
+        <h2>Queue</h2>
+        <p id="queue" class="mono">waiting 0 · running 0</p>
+        <ul id="jobs"></ul>
+      </section>
+      <section class="ai">
+        <h2>AI assist</h2>
+        <textarea id="prompt" rows="3" placeholder="Describe the job you want to run…"></textarea>
+        <button id="ask" type="button">Ask Bedrock</button>
+        <pre id="advice" class="advice"></pre>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/static/js/console.js"></script>
+</body>
+</html>

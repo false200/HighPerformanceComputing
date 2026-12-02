@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import json
+import os
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
+
+
+async def rpc(host: str, port: int, msg: Dict[str, Any], timeout: float = 30.0) -> Optional[Dict[str, Any]]:
+    reader, writer = await asyncio.open_connection(host, port, limit=MAX_MESSAGE_BYTES)
+    try:
+        writer.write(encode(msg))
+        await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+        return decode(line)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+def token_of(args: argparse.Namespace) -> str:
+    return (args.token or os.environ.get("HPC_JOIN_TOKEN") or "").strip()
+
+
+async def submit_flow(args: argparse.Namespace) -> int:
+    host, port_s = args.master.split(":")
+    port = int(port_s)
+    tok = token_of(args)
+    user_id = args.user_id or uuid.uuid4().hex[:8]
+
+    await rpc(host, port, make(MessageType.USER_HELLO, user_id=user_id, name=args.name or user_id, token=tok))
+
+    package_id = None
+    params: Dict[str, Any] = {}
+    kernel = args.kernel
+    if args.train and args.csv:
+        files = {
+            Path(args.train).name: base64.b64encode(Path(args.train).read_bytes()).decode("ascii"),
+            Path(args.csv).name: base64.b64encode(Path(args.csv).read_bytes()).decode("ascii"),
+        }
+        put = await rpc(host, port, make(MessageType.PACKAGE_PUT, files=files, meta={"kind": "userjob"}, token=tok))
+        if not put or not put.get("ok"):
+            print("package failed:", put)
+            return 1
+        package_id = put["package_id"]
+        kernel = "userjob"
+        params = {"label_col": args.label, "epochs": args.epochs, "lr": args.lr}
+
+    if args.assist:
+        assist = await rpc(host, port, make(MessageType.AI_ASSIST, prompt=args.assist, token=tok))
+        if assist and assist.get("ok"):
+            print("AI assist:", assist.get("advice"))
+            if not args.chunks:
+                args.chunks = int(assist.get("chunks") or 8)
+            if args.policy == "hybrid" and assist.get("policy"):
+                args.policy = assist["policy"]
+
+    sub = await rpc(
+        host,
+        port,
+        make(
+            MessageType.JOB_SUBMIT,
+            kernel=kernel,
+            policy=args.policy,
+            chunks=args.chunks,
+            deadline_sec=args.deadline,
+            package_id=package_id,
+            params=params,
+            user_id=user_id,
+            token=tok,
+        ),
+    )
+    if not sub or not sub.get("ok"):
+        print("submit failed:", sub)
+        return 1
+    job_id = sub["job_id"]
+    print(f"submitted {job_id} tasks={sub.get('tasks')}")
+
+    t0 = time.time()
+    while time.time() - t0 < args.timeout:
+        st = await rpc(host, port, make(MessageType.JOB_STATUS, job_id=job_id, token=tok))
+        if not st:
+            await asyncio.sleep(0.5)
+            continue
+        print(f"progress {st.get('done')}/{st.get('total')}", flush=True)
+        if st.get("finished"):
+            print(json.dumps(st, indent=2))
+            await rpc(host, port, make(MessageType.USER_BYE, user_id=user_id, token=tok))
+            return 0
+        await asyncio.sleep(0.5)
+    print("timeout")
+    return 2
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Lattice job client")
+    p.add_argument("--master", default="127.0.0.1:9100")
+    p.add_argument("--kernel", default="heat2d", choices=["heat2d", "batch", "irregular", "userjob", "mpi_heat", "mpi_matmul"])
+    p.add_argument("--policy", default="hybrid", choices=["hybrid", "campus_only", "cloud_only"])
+    p.add_argument("--chunks", type=int, default=8)
+    p.add_argument("--deadline", type=float, default=120.0)
+    p.add_argument("--timeout", type=float, default=300.0)
+    p.add_argument("--token", default="")
+    p.add_argument("--train", default="")
+    p.add_argument("--csv", default="")
+    p.add_argument("--label", default="label")
+    p.add_argument("--epochs", type=int, default=40)
+    p.add_argument("--lr", type=float, default=0.08)
+    p.add_argument("--name", default="")
+    p.add_argument("--user-id", default="")
+    p.add_argument("--assist", default="", help="Natural-language assist before submit")
+    args = p.parse_args()
+    raise SystemExit(asyncio.run(submit_flow(args)))
+
+
+if __name__ == "__main__":
+    main()
