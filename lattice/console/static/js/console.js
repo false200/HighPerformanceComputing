@@ -265,9 +265,10 @@
       });
 
     const active = trafficActive();
+    // viewBox only — never set huge width/height attrs (those pad the page)
     wiresEl.setAttribute("viewBox", "0 0 4000 3000");
-    wiresEl.setAttribute("width", "4000");
-    wiresEl.setAttribute("height", "3000");
+    wiresEl.removeAttribute("width");
+    wiresEl.removeAttribute("height");
     wiresEl.innerHTML = state.edges.map((e) =>
       `<line class="wire${active ? " active" : ""}" data-edge="${esc(e.id)}" x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" />`
     ).join("") + `<g id="packetLayer"></g>`;

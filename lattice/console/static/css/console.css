@@ -26,6 +26,7 @@
 html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-mono);
@@ -46,8 +47,9 @@ html, body {
 .shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  min-height: 100vh;
+  height: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
 }
 
 .bar {
@@ -107,18 +109,22 @@ html, body {
 }
 
 .workspace {
-  flex: 1;
+  flex: 1 1 auto;
   display: grid;
   grid-template-columns: 1fr 20rem;
   min-height: 0;
+  overflow: hidden;
 }
 @media (max-width: 960px) {
-  .workspace { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  .inspector { max-height: 40vh; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 40vh); }
+  .inspector { max-height: none; }
 }
 
 .viewport {
   position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
   background-color: #080c11;
   background-image:
@@ -257,8 +263,13 @@ html, body {
 .inspector {
   border-left: 1px solid var(--panel-edge);
   background: var(--panel);
-  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: var(--space-4);
+  overscroll-behavior: contain;
 }
 .inspector section {
   margin-bottom: var(--space-5);
@@ -307,6 +318,7 @@ html, body {
 
 .inspector textarea {
   width: 100%;
+  max-height: 8rem;
   border: 1px solid var(--panel-edge);
   background: #0e141c;
   color: var(--ink);
