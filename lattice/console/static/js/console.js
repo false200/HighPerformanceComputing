@@ -11,7 +11,9 @@
   const adviceEl = document.getElementById("advice");
   const zoomLabel = document.getElementById("zoomLabel");
 
-  const POS_KEY = "lattice.topology.positions.v1";
+  const POS_KEY = "lattice.topology.positions.v2";
+  const TRAFFIC_HOLD_MS = 12000;
+
   const state = {
     scale: 1,
     panX: 0,
@@ -22,6 +24,10 @@
     panOrigin: null,
     lastTopo: null,
     didInitialFit: false,
+    nodeIndex: new Map(),
+    trafficUntil: 0,
+    lastJobSig: "",
+    edges: [],
   };
 
   function esc(s) {
@@ -65,7 +71,9 @@
     if (kind === "gateway") return { x: originX, y: originY };
     if (kind === "user") {
       const n = Math.max(total, 1);
-      return { x: originX - 280 + index * 220, y: originY + 320 };
+      const span = Math.min(520, 160 * Math.max(n - 1, 1));
+      const start = originX - span / 2;
+      return { x: start + (n === 1 ? 0 : (index * span) / (n - 1)), y: originY + 320 };
     }
     const ang = (-Math.PI / 2) + (index * 2 * Math.PI) / Math.max(total, 1);
     return {
@@ -90,6 +98,30 @@
     return "WK";
   }
 
+  function trafficActive() {
+    return Date.now() < state.trafficUntil;
+  }
+
+  function bumpTraffic(ms = TRAFFIC_HOLD_MS) {
+    state.trafficUntil = Math.max(state.trafficUntil, Date.now() + ms);
+  }
+
+  function observeJobs(topo) {
+    const jobs = topo.jobs || [];
+    const pending = (topo.queue && topo.queue.pending) || [];
+    const assigned = (topo.queue && topo.queue.assigned) || [];
+    const running = jobs.some((j) => !j.finished && (j.done || 0) < (j.total || 0));
+    const sig = jobs.map((j) => `${j.job_id}:${j.done}/${j.total}:${j.finished}`).join("|")
+      + `|p${pending.length}|a${assigned.length}`;
+    if (running || pending.length || assigned.length) {
+      bumpTraffic();
+    } else if (sig !== state.lastJobSig && state.lastJobSig) {
+      // Job state changed (likely completed) — keep replaying traffic briefly
+      bumpTraffic(TRAFFIC_HOLD_MS);
+    }
+    state.lastJobSig = sig;
+  }
+
   function renderLists(topo) {
     const workers = topo.workers || [];
     const users = topo.users || [];
@@ -97,24 +129,29 @@
     const pending = (topo.queue && topo.queue.pending) || [];
     const assigned = (topo.queue && topo.queue.assigned) || [];
     const gw = topo.gateway || {};
+    const live = trafficActive();
 
     statusLine.textContent =
       `${gw.host || "local"}:${gw.port || 9100}  |  storage ${gw.storage || "?"}  |  ` +
-      `workers ${workers.length}  |  submitters ${users.length}`;
+      `workers ${workers.length}  |  submitters ${users.length}` +
+      (live ? "  |  TRAFFIC ACTIVE" : "");
 
     workersEl.innerHTML = workers.length
       ? workers.map((w) =>
-          `<li><strong>${esc(w.name || w.id)}</strong> — ${esc(w.kind)} · load ${esc(w.load)}</li>`
+          `<li><strong>${esc(w.name || w.id)}</strong> — ${esc(w.kind)} · load ${esc(w.load)}` +
+          `${live && Number(w.load) > 0 ? " · sending/receiving" : live ? " · standby" : ""}</li>`
         ).join("")
       : `<li class="empty">No workers connected</li>`;
 
     usersEl.innerHTML = users.length
       ? users.map((u) =>
-          `<li><strong>${esc(u.name || u.user_id)}</strong> — ${esc(u.status || "online")}</li>`
+          `<li><strong>${esc(u.name || u.user_id)}</strong> — ${esc(u.status || "online")}` +
+          `${live ? " · uplink/downlink" : ""}</li>`
         ).join("")
       : `<li class="empty">No submitters online</li>`;
 
-    queueEl.textContent = `Waiting ${pending.length} · Running ${assigned.length}`;
+    queueEl.textContent = `Waiting ${pending.length} · Running ${assigned.length}` +
+      (live ? " · animating fabric" : "");
     jobsEl.innerHTML = jobs.length
       ? jobs.map((j) => {
           const running = !j.finished && (j.done || 0) < (j.total || 0);
@@ -125,92 +162,145 @@
       : `<li class="empty">No jobs yet</li>`;
   }
 
-  function renderTopology(topo) {
+  function buildNodeModels(topo) {
     const workers = topo.workers || [];
     const users = topo.users || [];
-    const jobs = topo.jobs || [];
-    const busy = jobs.some((j) => !j.finished && (j.done || 0) < (j.total || 0));
-    const assigned = ((topo.queue && topo.queue.assigned) || []).map((t) => t.job_id);
-    const activeWorkerIds = new Set(
-      workers.filter((w) => Number(w.load) > 0 || busy).map((w) => w.id)
-    );
-
-    const nodes = [
-      { id: "gateway", kind: "gateway", name: "Gateway", sub: "coordinator" },
+    const live = trafficActive();
+    return [
+      {
+        id: "gateway",
+        kind: "gateway",
+        name: "Gateway",
+        sub: live ? "routing shards" : "coordinator",
+        busy: live,
+      },
       ...workers.map((w, i) => ({
         id: w.id,
         kind: w.kind || "campus",
         name: w.name || w.id,
-        sub: `worker · load ${w.load ?? 0}`,
+        sub: live
+          ? (Number(w.load) > 0 ? `compute · load ${w.load}` : "awaiting shard")
+          : `worker · load ${w.load ?? 0}`,
         index: i,
         total: workers.length,
-        busy: activeWorkerIds.has(w.id) || Number(w.load) > 0,
+        busy: live,
+        role: "worker",
       })),
       ...users.map((u, i) => ({
         id: `user:${u.user_id || u.name}`,
         kind: "user",
         name: u.name || u.user_id,
-        sub: `submitter · ${u.status || "online"}`,
+        sub: live ? "submit / collect results" : `submitter · ${u.status || "online"}`,
         index: i,
         total: users.length,
-        busy: busy && assigned.length >= 0,
+        busy: live,
+        role: "user",
       })),
     ];
+  }
 
-    const seen = new Set(nodes.map((n) => n.id));
+  function syncNodes(topo) {
+    const models = buildNodeModels(topo);
+    const ids = new Set(models.map((n) => n.id));
     Object.keys(state.positions).forEach((id) => {
-      if (!seen.has(id) && id !== "gateway") delete state.positions[id];
+      if (!ids.has(id) && id !== "gateway") delete state.positions[id];
     });
 
-    nodesEl.innerHTML = "";
-    nodes.forEach((n) => {
-      const pos = ensurePos(
-        n.id,
-        n.kind === "user" ? "user" : n.kind === "gateway" ? "gateway" : "worker",
-        n.index || 0,
-        n.total || 1
-      );
-      const el = document.createElement("div");
+    // Remove stale DOM nodes
+    [...state.nodeIndex.keys()].forEach((id) => {
+      if (!ids.has(id)) {
+        state.nodeIndex.get(id).remove();
+        state.nodeIndex.delete(id);
+      }
+    });
+
+    models.forEach((n) => {
+      const kindKey = n.kind === "user" ? "user" : n.kind === "gateway" ? "gateway" : "worker";
+      const pos = ensurePos(n.id, kindKey, n.index || 0, n.total || 1);
+      let el = state.nodeIndex.get(n.id);
+      if (!el) {
+        el = document.createElement("div");
+        el.dataset.id = n.id;
+        el.tabIndex = 0;
+        el.setAttribute("role", "listitem");
+        el.addEventListener("pointerdown", onNodePointerDown);
+        nodesEl.appendChild(el);
+        state.nodeIndex.set(n.id, el);
+      }
       el.className = `node ${n.kind}${n.busy ? " busy" : ""}`;
-      el.dataset.id = n.id;
+      el.setAttribute("aria-label", `${n.kind} ${n.name}`);
       el.style.left = `${pos.x}px`;
       el.style.top = `${pos.y}px`;
       el.style.transform = "translate(-50%, -50%)";
-      el.tabIndex = 0;
-      el.setAttribute("role", "listitem");
-      el.setAttribute("aria-label", `${n.kind} ${n.name}`);
       el.innerHTML =
         `<div class="glyph">${glyphFor(n.kind)}</div>` +
         `<div class="label">${esc(n.name)}</div>` +
         `<div class="sub">${esc(n.sub)}</div>`;
-      el.addEventListener("pointerdown", onNodePointerDown);
-      nodesEl.appendChild(el);
     });
 
-    drawWires(nodes, busy);
+    // Static wires + edge metadata for packet rAF
+    const gw = state.positions.gateway || defaultPos("gateway", 0, 1);
+    state.edges = models
+      .filter((n) => n.id !== "gateway")
+      .map((n) => {
+        const p = state.positions[n.id] || gw;
+        return {
+          id: n.id,
+          role: n.role || (n.kind === "user" ? "user" : "worker"),
+          x1: gw.x,
+          y1: gw.y,
+          x2: p.x,
+          y2: p.y,
+        };
+      });
+
+    let lines = "";
+    state.edges.forEach((e) => {
+      const active = trafficActive();
+      lines += `<line class="wire${active ? " active" : ""}" data-edge="${esc(e.id)}" x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" />`;
+    });
+    // Keep a packet layer group
+    lines += `<g id="packetLayer"></g>`;
+    wiresEl.innerHTML = lines;
   }
 
-  function drawWires(nodes, busy) {
-    const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
-    const gw = state.positions.gateway || defaultPos("gateway", 0, 1);
+  function drawPackets(now) {
+    const layer = wiresEl.querySelector("#packetLayer");
+    if (!layer) return;
+    if (!trafficActive()) {
+      layer.innerHTML = "";
+      // clear active class when quiet
+      wiresEl.querySelectorAll(".wire.active").forEach((el) => el.classList.remove("active"));
+      return;
+    }
+    wiresEl.querySelectorAll(".wire").forEach((el) => el.classList.add("active"));
+
+    const t = now / 1000;
     let svg = "";
-    nodes.forEach((n) => {
-      if (n.id === "gateway") return;
-      const p = state.positions[n.id] || gw;
-      const active = Boolean(busy && (n.busy || n.kind === "user"));
-      const cls = active ? "wire active" : "wire";
-      svg += `<line class="${cls}" x1="${gw.x}" y1="${gw.y}" x2="${p.x}" y2="${p.y}" />`;
-      if (active) {
-        const mx = (gw.x + p.x) / 2;
-        const my = (gw.y + p.y) / 2;
-        svg += `<circle class="packet" r="3.5" cx="${mx}" cy="${my}">` +
-          `<animate attributeName="cx" values="${gw.x};${p.x};${gw.x}" dur="1.4s" repeatCount="indefinite" />` +
-          `<animate attributeName="cy" values="${gw.y};${p.y};${gw.y}" dur="1.4s" repeatCount="indefinite" />` +
-          `</circle>`;
-      }
+    state.edges.forEach((e, edgeIdx) => {
+      // Users: submit uplink + result downlink
+      // Workers: shard outbound + result inbound
+      const streams = e.role === "user"
+        ? [
+            { dir: 1, color: "#c9853a", speed: 0.55, count: 3 },  // user -> gateway
+            { dir: -1, color: "#e6c35c", speed: 0.7, count: 2 }, // gateway -> user
+          ]
+        : [
+            { dir: 1, color: "#3cb371", speed: 0.65, count: 3 }, // gateway -> worker
+            { dir: -1, color: "#d4a35c", speed: 0.8, count: 3 }, // worker -> gateway
+          ];
+
+      streams.forEach((stream, sIdx) => {
+        for (let i = 0; i < stream.count; i++) {
+          const phase = (t * stream.speed + i / stream.count + edgeIdx * 0.13 + sIdx * 0.37) % 1;
+          const u = stream.dir === 1 ? phase : 1 - phase;
+          const x = e.x1 + (e.x2 - e.x1) * u;
+          const y = e.y1 + (e.y2 - e.y1) * u;
+          svg += `<circle class="packet" r="4" cx="${x}" cy="${y}" fill="${stream.color}"></circle>`;
+        }
+      });
     });
-    wiresEl.innerHTML = svg;
-    void byId;
+    layer.innerHTML = svg;
   }
 
   function onNodePointerDown(e) {
@@ -218,13 +308,6 @@
     e.stopPropagation();
     const id = e.currentTarget.dataset.id;
     const pos = state.positions[id];
-    state.draggingNode = {
-      id,
-      el: e.currentTarget,
-      offsetX: e.clientX / state.scale - pos.x - state.panX / state.scale,
-      // correct: convert pointer to world coords
-    };
-    // Recompute with proper world mapping
     const world = clientToWorld(e.clientX, e.clientY);
     state.draggingNode = {
       id,
@@ -259,7 +342,7 @@
       state.positions[state.draggingNode.id] = { x, y };
       state.draggingNode.el.style.left = `${x}px`;
       state.draggingNode.el.style.top = `${y}px`;
-      if (state.lastTopo) renderTopology(state.lastTopo);
+      if (state.lastTopo) syncNodes(state.lastTopo);
       return;
     }
     if (state.panning && state.panOrigin) {
@@ -318,12 +401,8 @@
 
   document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(state.scale * 1.15));
   document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(state.scale / 1.15));
-  document.getElementById("btnResetView").addEventListener("click", () => {
-    fitToNodes();
-  });
-  document.getElementById("btnFit").addEventListener("click", () => {
-    fitToNodes();
-  });
+  document.getElementById("btnResetView").addEventListener("click", () => fitToNodes());
+  document.getElementById("btnFit").addEventListener("click", () => fitToNodes());
 
   document.getElementById("ask").addEventListener("click", async () => {
     const prompt = document.getElementById("prompt").value.trim();
@@ -355,8 +434,9 @@
       }
       const topo = data.topology || {};
       state.lastTopo = topo;
+      observeJobs(topo);
       renderLists(topo);
-      renderTopology(topo);
+      syncNodes(topo);
       if (!state.didInitialFit) {
         requestAnimationFrame(() => {
           fitToNodes();
@@ -368,9 +448,15 @@
     }
   }
 
+  function loop(now) {
+    drawPackets(now);
+    requestAnimationFrame(loop);
+  }
+
   applyTransform();
   tick();
-  setInterval(tick, 2000);
+  setInterval(tick, 500);
+  requestAnimationFrame(loop);
   window.addEventListener("resize", () => {
     if (state.didInitialFit) fitToNodes();
   });

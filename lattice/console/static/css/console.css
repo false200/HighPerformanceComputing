@@ -168,12 +168,14 @@ html, body {
   stroke-width: 2;
 }
 .wire.active {
-  stroke: var(--traffic);
-  stroke-dasharray: 8 10;
-  animation: dash 0.7s linear infinite;
+  stroke: #8a9a5b;
+  stroke-width: 2.5;
+  stroke-dasharray: 10 8;
+  animation: dash 0.55s linear infinite;
 }
 .packet {
-  fill: var(--traffic);
+  stroke: #0b0f14;
+  stroke-width: 1;
 }
 @keyframes dash {
   to { stroke-dashoffset: -36; }
