@@ -1,8 +1,12 @@
 # Lattice architecture
 
-Consent-driven campus grid: donated peers run OpenMP shards; an EC2 gateway coordinates work, stores artifacts on S3, and runs tightly coupled MPI only inside the VPC. Bedrock advises operators; it never schedules tasks.
+Consent-driven campus grid: donated peers run OpenMP shards. An EC2 gateway coordinates work, stores artifacts on S3, and runs tightly coupled MPI only inside the VPC. Bedrock advises operators. It never schedules tasks.
 
 ![Lattice architecture](images/lattice-architecture.jpg)
+
+Live console traffic (JOB / SHARD / RES / OUT):
+
+![Lattice console traffic](images/console-traffic.gif)
 
 ## System context
 
@@ -53,17 +57,17 @@ flowchart LR
 
 ## Job path
 
-1. User uploads package (`PACKAGE_PUT`) → local disk or S3.  
-2. `JOB_SUBMIT` partitions work (or one MPI task). Rejects if no workers (except MPI burst path).  
-3. Peer-first assignment to campus OpenMP workers.  
-4. Heartbeat miss / `LEAVE` requeues shards (reclaim).  
-5. Optional EC2 burst from ECR under policy pressure.  
+1. User uploads package (`PACKAGE_PUT`) → local disk or S3.
+2. `JOB_SUBMIT` partitions work (or one MPI task). Rejects if no workers (except MPI burst path).
+3. Peer-first assignment to campus OpenMP workers.
+4. Heartbeat miss / `LEAVE` requeues shards (reclaim).
+5. Optional EC2 burst from ECR under policy pressure.
 6. Results merge → S3 + Bedrock summary → console.
 
 ## Parallelism rules
 
-- **OpenMP** — inside one machine (campus or cloud worker).  
-- **MPI** — only among AWS VPC peers (stable network).  
+- **OpenMP** - inside one machine (campus or cloud worker).
+- **MPI** - only among AWS VPC peers (stable network).
 - Cross-campus distribution is a **task queue**, not MPI.
 
 ## AWS services
@@ -72,13 +76,14 @@ flowchart LR
 |---------|------|
 | EC2 | Gateway (+ optional MPI/cloud workers) |
 | VPC / security groups | Network isolation (default VPC) |
-| Elastic IP | **Feature** of EC2/VPC — stable public address |
+| Elastic IP | Feature of EC2/VPC - stable public address |
 | IAM | Instance role for S3, ECR, CloudWatch, Bedrock, EC2 |
 | ECR | `lattice-engine` image |
 | S3 | Packages, checkpoints, results |
 | CloudWatch | Custom `Lattice` metrics + dashboard |
 | Bedrock | Assist / explain / summarize via IAM (no API key in code) |
 
-## Auth
+## Related
 
-Join token (`HPC_JOIN_TOKEN`) on protocol messages. Bedrock and AWS APIs use the EC2 instance role (`LatticeGatewayRole`), not embedded keys.
+- Human overview + hero GIF: [README.md](../README.md)
+- Agent file map: [AGENT.md](../AGENT.md)
