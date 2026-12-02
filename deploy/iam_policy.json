@@ -4,30 +4,32 @@
     {
       "Sid": "S3Lattice",
       "Effect": "Allow",
-      "Action": ["s3:CreateBucket", "s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Action": ["s3:CreateBucket", "s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:GetBucketLocation", "s3:ListAllMyBuckets"],
       "Resource": ["arn:aws:s3:::lattice-*", "arn:aws:s3:::lattice-*/*"]
     },
     {
       "Sid": "ECR",
       "Effect": "Allow",
       "Action": [
-        "ecr:GetAuthorizationToken",
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:GetDownloadUrlForLayer",
-        "ecr:BatchGetImage",
-        "ecr:PutImage",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
-        "ecr:CompleteLayerUpload",
-        "ecr:CreateRepository",
-        "ecr:DescribeRepositories"
+        "ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage", "ecr:PutImage", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload", "ecr:CreateRepository", "ecr:DescribeRepositories"
       ],
       "Resource": "*"
     },
     {
       "Sid": "CloudWatch",
       "Effect": "Allow",
-      "Action": ["cloudwatch:PutMetricData","cloudwatch:ListMetrics","cloudwatch:GetMetricData", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Action": [
+        "cloudwatch:PutMetricData", "cloudwatch:ListMetrics", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics",
+        "logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CWAgentEC2",
+      "Effect": "Allow",
+      "Action": ["ec2:DescribeTags", "ec2:DescribeVolumes", "ec2:DescribeInstances", "ec2:DescribeRegions"],
       "Resource": "*"
     },
     {
@@ -40,21 +42,12 @@
       "Sid": "EC2Burst",
       "Effect": "Allow",
       "Action": [
-        "ec2:RunInstances",
-        "ec2:TerminateInstances",
-        "ec2:DescribeInstances",
-        "ec2:DescribeImages",
-        "ec2:DescribeSubnets",
-        "ec2:DescribeSecurityGroups",
-        "ec2:CreateTags",
-        "ec2:AssociateAddress",
-        "ec2:AllocateAddress",
-        "ec2:DescribeAddresses",
-        "iam:PassRole",
-        "iam:GetInstanceProfile"
+        "ec2:RunInstances", "ec2:TerminateInstances", "ec2:DescribeInstances", "ec2:DescribeImages",
+        "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups", "ec2:CreateTags",
+        "ec2:AssociateAddress", "ec2:AllocateAddress", "ec2:DescribeAddresses",
+        "iam:PassRole", "iam:GetInstanceProfile"
       ],
       "Resource": "*"
     }
   ]
 }
-

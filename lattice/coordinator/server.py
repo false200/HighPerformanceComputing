@@ -90,11 +90,43 @@ class Coordinator:
                 await self._dispatch_tasks()
                 campus = len(self.scheduler.live_workers(self.hb_timeout, kind="campus"))
                 waiting = len(self.scheduler.waiting_tasks())
+                extra = list(self.metrics.host_stats())
+                # S3 inventory every ~60s (daily AWS/S3 size metrics are too slow for demos)
+                now = time.time()
+                if self.store.backend == "s3" and now - getattr(self, "_s3_metric_ts", 0) >= 60:
+                    self._s3_metric_ts = now
+                    try:
+                        import boto3
+
+                        s3 = boto3.client("s3", region_name=self.store.s3_region)
+                        token = None
+                        count = 0
+                        total = 0
+                        while True:
+                            kwargs = {"Bucket": self.store.s3_bucket, "Prefix": self.store.s3_prefix}
+                            if token:
+                                kwargs["ContinuationToken"] = token
+                            resp = s3.list_objects_v2(**kwargs)
+                            for obj in resp.get("Contents") or []:
+                                count += 1
+                                total += int(obj.get("Size") or 0)
+                            if not resp.get("IsTruncated"):
+                                break
+                            token = resp.get("NextContinuationToken")
+                        extra.extend(
+                            [
+                                ("S3ObjectCount", float(count), "Count"),
+                                ("S3TotalBytes", float(total), "Bytes"),
+                            ]
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[coordinator] s3 metrics skip: {exc}")
                 self.metrics.snapshot(
                     workers=len(self.scheduler.live_workers(self.hb_timeout)),
                     waiting=waiting,
                     running=self.scheduler.assigned_count(),
                     reclaim_rate=self.scheduler.reclaim_rate(),
+                    extra=extra,
                 )
                 # Burst for MPI waiting tasks or overflow
                 mpi_waiting = any(t.kernel.startswith("mpi_") for t in self.scheduler.waiting_tasks())

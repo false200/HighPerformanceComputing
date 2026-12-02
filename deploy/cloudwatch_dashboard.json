@@ -80,7 +80,8 @@
         "period": 60,
         "yAxis": { "left": { "min": 0, "max": 100 } },
         "metrics": [
-          [ "CWAgent", "mem_used_percent", "InstanceId", "i-08a1861d65efccb7f", { "label": "mem_used_percent", "color": "#17becf" } ]
+          [ "Lattice", "HostMemUsedPercent", { "label": "HostMemUsedPercent", "color": "#17becf" } ],
+          [ { "expression": "SEARCH('{CWAgent,InstanceId} MetricName=\"mem_used_percent\" InstanceId=\"i-08a1861d65efccb7f\"', 'Average', 60)", "label": "CWAgent mem", "id": "e0", "period": 60 } ]
         ]
       }
     },
@@ -98,7 +99,7 @@
         "period": 60,
         "yAxis": { "left": { "min": 0, "max": 100 } },
         "metrics": [
-          [ { "expression": "SEARCH('{CWAgent,InstanceId,path,device,fstype} InstanceId=\"i-08a1861d65efccb7f\" MetricName=\"disk_used_percent\"', 'Average', 60)", "label": "disk_used_percent", "id": "e0", "period": 60 } ]
+          [ "Lattice", "HostDiskUsedPercent", { "label": "HostDiskUsedPercent", "color": "#bcbd22" } ]
         ]
       }
     },
@@ -115,7 +116,8 @@
         "stat": "Sum",
         "period": 60,
         "metrics": [
-          [ { "expression": "SEARCH('{Lattice,Route,Method,Status} MetricName=\"ConsoleApiRequests\"', 'Sum', 60)", "label": "${PROP('Dim.Route')}", "id": "e1", "period": 60 } ]
+          [ "Lattice", "ConsoleApiRequests", "Method", "GET", "Route", "/api/status", "Status", "200", { "label": "GET /api/status", "color": "#1f77b4" } ],
+          [ ".", ".", "Method", "POST", "Route", "/api/ai/assist", "Status", "200", { "label": "POST /api/ai/assist", "color": "#ff7f0e" } ]
         ]
       }
     },
@@ -132,7 +134,8 @@
         "stat": "Average",
         "period": 60,
         "metrics": [
-          [ { "expression": "SEARCH('{Lattice,Route,Method,Status} MetricName=\"ConsoleApiLatencyMs\"', 'Average', 60)", "label": "${PROP('Dim.Route')}", "id": "e2", "period": 60 } ]
+          [ "Lattice", "ConsoleApiLatencyMs", "Method", "GET", "Route", "/api/status", "Status", "200", { "label": "GET /api/status", "color": "#1f77b4" } ],
+          [ ".", ".", "Method", "POST", "Route", "/api/ai/assist", "Status", "200", { "label": "POST /api/ai/assist", "color": "#ff7f0e" } ]
         ]
       }
     },
@@ -279,13 +282,13 @@
       "width": 8,
       "height": 6,
       "properties": {
-        "title": "S3 bucket size (bytes)",
+        "title": "S3 total bytes (Lattice prefix)",
         "region": "us-east-1",
         "view": "timeSeries",
         "stat": "Average",
-        "period": 86400,
+        "period": 60,
         "metrics": [
-          [ "AWS/S3", "BucketSizeBytes", "BucketName", "lattice-431071856957-us-east-1", "StorageType", "StandardStorage", { "color": "#1f77b4" } ]
+          [ "Lattice", "S3TotalBytes", { "label": "S3TotalBytes", "color": "#1f77b4" } ]
         ]
       }
     },
@@ -296,13 +299,13 @@
       "width": 8,
       "height": 6,
       "properties": {
-        "title": "S3 object count",
+        "title": "S3 object count (Lattice prefix)",
         "region": "us-east-1",
         "view": "timeSeries",
         "stat": "Average",
-        "period": 86400,
+        "period": 60,
         "metrics": [
-          [ "AWS/S3", "NumberOfObjects", "BucketName", "lattice-431071856957-us-east-1", "StorageType", "AllStorageTypes", { "color": "#2ca02c" } ]
+          [ "Lattice", "S3ObjectCount", { "label": "S3ObjectCount", "color": "#2ca02c" } ]
         ]
       }
     }
