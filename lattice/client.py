@@ -64,7 +64,14 @@ async def submit_flow(args: argparse.Namespace) -> int:
             return 1
         package_id = put["package_id"]
         kernel = "userjob"
-        params = {"label_col": args.label, "epochs": args.epochs, "lr": args.lr}
+        params = {
+            "label_col": args.label,
+            "epochs": args.epochs,
+            "lr": args.lr,
+            "expand": int(getattr(args, "expand", 0) or 12),
+            "mem_mb": int(getattr(args, "mem_mb", 0) or 256),
+            "prefer_gpu": "1" if getattr(args, "prefer_gpu", True) else "0",
+        }
         if args.duration and args.duration > 0:
             params["duration_sec"] = float(args.duration)
 
@@ -132,6 +139,10 @@ def main() -> None:
     p.add_argument("--label", default="label")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--lr", type=float, default=0.08)
+    p.add_argument("--expand", type=int, default=12, help="Feature expand factor for ml_load")
+    p.add_argument("--mem-mb", type=int, default=256, help="Scratch RAM target MB for ml_load")
+    p.add_argument("--prefer-gpu", action="store_true", default=True, help="Try torch CUDA in ml_load")
+    p.add_argument("--no-prefer-gpu", action="store_false", dest="prefer_gpu")
     p.add_argument(
         "--duration",
         type=float,
