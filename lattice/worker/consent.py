@@ -159,11 +159,11 @@ def ensure_consent(auto: bool = False, consent_path: Path | None = None) -> Reso
 
 
 def ask_account_username(auto: bool = False) -> str:
-    """Link this Worker.bat process to a web donor account (username only)."""
+    """Link this worker to a consent-pool display name (same as Topology name)."""
     env = (os.environ.get("LATTICE_ACCOUNT_USER") or "").strip()
     if env:
         return env
     if auto:
         return ""
-    raw = input("Lattice account username (donor, Enter to skip): ").strip()
+    raw = input("Display name for consent pool (same as above, Enter to skip): ").strip()
     return raw
