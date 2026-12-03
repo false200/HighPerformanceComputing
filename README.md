@@ -20,7 +20,7 @@ Campus HPC grid for coursework. Donated laptops run OpenMP shards. An EC2 gatewa
 | MPI | `mpi_heat` / `mpi_matmul` on VPC peers only |
 | Observability | CloudWatch dashboard `Lattice` + HTTPS console |
 
-**Live console:** https://44.206.27.165.nip.io
+**Live console:** https://18.206.37.57.nip.io
 
 ## Architecture
 
@@ -81,7 +81,7 @@ Worker.bat Elison
 User.bat
 ```
 
-Point the scripts at `44.206.27.165:9100` with the join token from `key/join_token.txt`. Open https://44.206.27.165.nip.io and hard-refresh after deploys.
+Point the scripts at `18.206.37.57:9100` with the join token from `key/join_token.txt`. Open https://18.206.37.57.nip.io and hard-refresh after deploys.
 
 ## Repository layout
 

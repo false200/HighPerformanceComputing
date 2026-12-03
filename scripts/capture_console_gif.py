@@ -8,7 +8,7 @@ from PIL import Image
 from playwright.async_api import async_playwright
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "docs" / "images"
-URL = "https://44.206.27.165.nip.io/?capture=1"
+URL = "https://18.206.37.57.nip.io/?capture=1"
 FRAMES = 12
 INTERVAL_MS = 180
 
