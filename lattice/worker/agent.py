@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
-from lattice.worker.consent import ensure_consent
+from lattice.worker.consent import ResourceOffer, ensure_consent
 from lattice.worker.qos import apply_priority, cpu_busy_ratio
 from lattice.worker.runners import run_task
 
@@ -25,6 +25,7 @@ class WorkerAgent:
         kind: str,
         name: str,
         token: str,
+        offer: ResourceOffer,
         idle_only: bool = False,
         threads: int = 0,
     ):
@@ -34,8 +35,9 @@ class WorkerAgent:
         self.kind = kind
         self.name = name
         self.token = token
+        self.offer = offer
         self.idle_only = idle_only
-        self.threads = threads
+        self.threads = threads if threads > 0 else offer.cores
         self.worker_id = uuid.uuid4().hex[:8]
         self.paused = False
         self._reader: Optional[asyncio.StreamReader] = None
@@ -46,15 +48,20 @@ class WorkerAgent:
         self._reader, self._writer = await asyncio.open_connection(
             self.host, self.port, limit=MAX_MESSAGE_BYTES
         )
-        cores = os.cpu_count() or 1
         await self._send(
             make(
                 MessageType.REGISTER,
                 worker_id=self.worker_id,
                 kind=self.kind,
                 name=self.name,
-                cores=cores,
-                memory_mb=4096,
+                cores=self.offer.cores,
+                memory_mb=self.offer.memory_mb,
+                caps={
+                    "gpus": self.offer.gpus,
+                    "gpu_names": self.offer.gpu_names,
+                    "max_cores": self.offer.max_cores,
+                    "max_memory_mb": self.offer.max_memory_mb,
+                },
                 token=self.token,
             )
         )
@@ -62,7 +69,10 @@ class WorkerAgent:
         if not reply or not reply.get("ok"):
             raise SystemExit(f"register failed: {reply}")
         self.worker_id = str(reply.get("worker_id") or self.worker_id)
-        print(f"[worker] joined as {self.name} id={self.worker_id} kind={self.kind}")
+        print(
+            f"[worker] joined as {self.name} id={self.worker_id} kind={self.kind} "
+            f"cores={self.offer.cores} ram_mb={self.offer.memory_mb} gpus={self.offer.gpus}"
+        )
 
         hb = asyncio.create_task(self._heartbeat_loop())
         try:
@@ -150,13 +160,13 @@ def main() -> None:
     args = p.parse_args()
     token = args.token or os.environ.get("HPC_JOIN_TOKEN") or ""
     name = args.name or f"{args.kind}-{uuid.uuid4().hex[:4]}"
-    if not ensure_consent(auto=args.auto_consent):
-        raise SystemExit("consent declined")
+    offer = ensure_consent(auto=args.auto_consent)
     agent = WorkerAgent(
         master=args.master,
         kind=args.kind,
         name=name,
         token=token,
+        offer=offer,
         idle_only=args.idle_only,
         threads=args.threads,
     )
