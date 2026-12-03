@@ -10,7 +10,7 @@ auth:
 
 scheduling:
   heartbeat_interval_sec: 2.0
-  heartbeat_timeout_sec: 8.0
+  heartbeat_timeout_sec: 45.0
   max_cloud_vms: 2
   cloud_idle_timeout_sec: 45.0
   default_deadline_sec: 300.0

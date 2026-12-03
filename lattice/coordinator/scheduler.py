@@ -207,9 +207,21 @@ class Scheduler:
             job.finished_at = time.time()
         return job
 
-    def drop_stale_workers(self, timeout_sec: float) -> List[str]:
+    def drop_stale_workers(
+        self, timeout_sec: float, keep_ids: Optional[set] = None
+    ) -> List[str]:
+        """Remove workers with stale heartbeats.
+
+        Workers that still have a live TCP writer (`keep_ids`) are kept — the
+        event loop may have been busy and simply not processed their HBs yet.
+        """
         now = time.time()
-        stale = [wid for wid, w in self.workers.items() if now - w.last_heartbeat > timeout_sec]
+        keep_ids = keep_ids or set()
+        stale = [
+            wid
+            for wid, w in self.workers.items()
+            if now - w.last_heartbeat > timeout_sec and wid not in keep_ids
+        ]
         for wid in stale:
             self.remove_worker(wid)
         return stale

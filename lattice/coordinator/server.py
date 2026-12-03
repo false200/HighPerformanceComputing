@@ -43,7 +43,8 @@ class Coordinator:
         self.host = master.get("host") or "0.0.0.0"
         self.port = int(master.get("port") or 9100)
         self.advertise_host = master.get("advertise_host")
-        self.hb_timeout = float(sched_cfg.get("heartbeat_timeout_sec") or 8.0)
+        # Keep generous — S3/Bedrock on job finish must not false-evict campus peers
+        self.hb_timeout = float(sched_cfg.get("heartbeat_timeout_sec") or 45.0)
         self.max_running = int(sched_cfg.get("max_running_jobs") or 8)
 
         self.store = ObjectStore(cfg)
@@ -82,7 +83,9 @@ class Coordinator:
     async def _loop(self) -> None:
         while True:
             try:
-                stale = self.scheduler.drop_stale_workers(self.hb_timeout)
+                stale = self.scheduler.drop_stale_workers(
+                    self.hb_timeout, keep_ids=set(self._writers.keys())
+                )
                 for wid in stale:
                     self._writers.pop(wid, None)
                     print(f"[coordinator] stale worker {wid} reclaimed")
@@ -468,27 +471,44 @@ class Coordinator:
             return make(MessageType.TASK_ACK, ok=False, error=result.get("error") or msg.get("error"))
         job = self.scheduler.complete_task(tid, result)
         if job and job.finished:
+            # Ack first path continues via background finalize so campus HBs stay live
+            asyncio.create_task(self._finalize_job(job))
+        return make(MessageType.TASK_ACK, ok=True)
+
+    async def _finalize_job(self, job: Job) -> None:
+        try:
             merged = self._merge_results(job)
-            uri = self.store.put_result(job.job_id, merged)
-            summary = self.ai.summarize_job(
-                {
-                    "job_id": job.job_id,
-                    "kernel": job.kernel,
-                    "tasks": job.total,
-                    "duration_sec": time.time() - job.created_at,
-                    "result_keys": list(merged.keys())[:12],
-                }
-            )
+
+            def _store_and_summarize() -> tuple[str, str]:
+                uri = self.store.put_result(job.job_id, merged)
+                summary = self.ai.summarize_job(
+                    {
+                        "job_id": job.job_id,
+                        "kernel": job.kernel,
+                        "tasks": job.total,
+                        "duration_sec": time.time() - job.created_at,
+                        "result_keys": list(merged.keys())[:12],
+                    }
+                )
+                return uri, summary
+
+            uri, summary = await asyncio.to_thread(_store_and_summarize)
             job.insight = summary
             merged["insight"] = summary
             merged["result_uri"] = uri
+            # Rewrite with insight once available (best-effort)
+            try:
+                await asyncio.to_thread(self.store.put_result, job.job_id, merged)
+            except Exception:
+                pass
             jm = self._job_metrics.get(job.job_id)
             if jm:
                 self.metrics.finish_job(jm)
             if job.user_id:
                 self.users.touch(str(job.user_id), status="done")
             print(f"[coordinator] job {job.job_id} finished → {uri}")
-        return make(MessageType.TASK_ACK, ok=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[coordinator] finalize job {job.job_id} failed: {exc}")
 
     def _merge_results(self, job: Job) -> Dict[str, Any]:
         results = [t.result for t in job.tasks if t.result]

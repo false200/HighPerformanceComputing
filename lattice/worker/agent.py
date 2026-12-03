@@ -44,9 +44,28 @@ class WorkerAgent:
         self.paused = False
         self._reader: Optional[asyncio.StreamReader] = None
         self._writer: Optional[asyncio.StreamWriter] = None
+        self._send_lock = asyncio.Lock()
 
     async def run(self) -> None:
+        """Stay online forever: reconnect after jobs, network blips, or gateway restarts."""
         apply_priority()
+        backoff = 1.0
+        while True:
+            try:
+                await self._session()
+                backoff = 1.0
+            except asyncio.CancelledError:
+                raise
+            except KeyboardInterrupt:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                print(f"[worker] session ended ({exc}); reconnecting in {backoff:.0f}s…")
+            else:
+                print(f"[worker] disconnected; reconnecting in {backoff:.0f}s…")
+            await asyncio.sleep(backoff)
+            backoff = min(15.0, backoff * 1.5)
+
+    async def _session(self) -> None:
         self._reader, self._writer = await asyncio.open_connection(
             self.host, self.port, limit=MAX_MESSAGE_BYTES
         )
@@ -70,7 +89,7 @@ class WorkerAgent:
         await self._send(reg)
         reply = await self._recv()
         if not reply or not reply.get("ok"):
-            raise SystemExit(f"register failed: {reply}")
+            raise RuntimeError(f"register failed: {reply}")
         self.worker_id = str(reply.get("worker_id") or self.worker_id)
         print(
             f"[worker] joined as {self.name} id={self.worker_id} kind={self.kind} "
@@ -87,20 +106,32 @@ class WorkerAgent:
                     await self._handle_task(msg)
         finally:
             hb.cancel()
+            try:
+                await hb
+            except asyncio.CancelledError:
+                pass
             if self._writer:
-                self._writer.close()
-                await self._writer.wait_closed()
+                try:
+                    self._writer.close()
+                    await self._writer.wait_closed()
+                except Exception:
+                    pass
+            self._reader = None
+            self._writer = None
 
     async def _heartbeat_loop(self) -> None:
         while True:
-            await self._send(
-                make(
-                    MessageType.HEARTBEAT,
-                    worker_id=self.worker_id,
-                    paused=self.paused,
-                    token=self.token,
+            try:
+                await self._send(
+                    make(
+                        MessageType.HEARTBEAT,
+                        worker_id=self.worker_id,
+                        paused=self.paused,
+                        token=self.token,
+                    )
                 )
-            )
+            except Exception:
+                return
             await asyncio.sleep(2.0)
 
     async def _handle_task(self, msg: Dict[str, Any]) -> None:
@@ -137,11 +168,13 @@ class WorkerAgent:
                 token=self.token,
             )
         )
+        print(f"[worker] task {tid} done — still online, waiting for more work")
 
     async def _send(self, msg: Dict[str, Any]) -> None:
         assert self._writer is not None
-        self._writer.write(encode(msg))
-        await self._writer.drain()
+        async with self._send_lock:
+            self._writer.write(encode(msg))
+            await self._writer.drain()
 
     async def _recv(self) -> Optional[Dict[str, Any]]:
         assert self._reader is not None
