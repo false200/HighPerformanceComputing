@@ -74,9 +74,11 @@ async def submit_flow(args: argparse.Namespace) -> int:
             "label_col": args.label,
             "epochs": args.epochs,
             "lr": args.lr,
-            "expand": int(getattr(args, "expand", 0) or 12),
-            "mem_mb": int(getattr(args, "mem_mb", 0) or 256),
+            "expand": int(getattr(args, "expand", 0) or 64),
+            "mem_mb": int(getattr(args, "mem_mb", 0) or 1024),
             "prefer_gpu": "1" if getattr(args, "prefer_gpu", True) else "0",
+            "min_seconds": float(args.duration) if args.duration and args.duration > 0 else 60.0,
+            "copies": 40,
         }
         if args.duration and args.duration > 0:
             params["duration_sec"] = float(args.duration)
