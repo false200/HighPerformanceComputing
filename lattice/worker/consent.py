@@ -156,3 +156,14 @@ def ensure_consent(auto: bool = False, consent_path: Path | None = None) -> Reso
         f"{offer.memory_mb} MB RAM, {offer.gpus} GPU(s)"
     )
     return offer
+
+
+def ask_account_username(auto: bool = False) -> str:
+    """Link this Worker.bat process to a web donor account (username only)."""
+    env = (os.environ.get("LATTICE_ACCOUNT_USER") or "").strip()
+    if env:
+        return env
+    if auto:
+        return ""
+    raw = input("Lattice account username (donor, Enter to skip): ").strip()
+    return raw

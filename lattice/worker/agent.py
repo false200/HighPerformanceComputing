@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
-from lattice.worker.consent import ResourceOffer, ensure_consent
+from lattice.worker.consent import ResourceOffer, ask_account_username, ensure_consent
 from lattice.worker.qos import apply_priority, cpu_busy_ratio
 from lattice.worker.runners import run_task
 
@@ -28,6 +28,7 @@ class WorkerAgent:
         offer: ResourceOffer,
         idle_only: bool = False,
         threads: int = 0,
+        account_username: str = "",
     ):
         host, port_s = master.split(":")
         self.host = host
@@ -38,6 +39,7 @@ class WorkerAgent:
         self.offer = offer
         self.idle_only = idle_only
         self.threads = threads if threads > 0 else offer.cores
+        self.account_username = (account_username or "").strip()
         self.worker_id = uuid.uuid4().hex[:8]
         self.paused = False
         self._reader: Optional[asyncio.StreamReader] = None
@@ -48,23 +50,24 @@ class WorkerAgent:
         self._reader, self._writer = await asyncio.open_connection(
             self.host, self.port, limit=MAX_MESSAGE_BYTES
         )
-        await self._send(
-            make(
-                MessageType.REGISTER,
-                worker_id=self.worker_id,
-                kind=self.kind,
-                name=self.name,
-                cores=self.offer.cores,
-                memory_mb=self.offer.memory_mb,
-                caps={
-                    "gpus": self.offer.gpus,
-                    "gpu_names": self.offer.gpu_names,
-                    "max_cores": self.offer.max_cores,
-                    "max_memory_mb": self.offer.max_memory_mb,
-                },
-                token=self.token,
-            )
+        reg = make(
+            MessageType.REGISTER,
+            worker_id=self.worker_id,
+            kind=self.kind,
+            name=self.name,
+            cores=self.offer.cores,
+            memory_mb=self.offer.memory_mb,
+            caps={
+                "gpus": self.offer.gpus,
+                "gpu_names": self.offer.gpu_names,
+                "max_cores": self.offer.max_cores,
+                "max_memory_mb": self.offer.max_memory_mb,
+            },
+            token=self.token,
         )
+        if self.account_username:
+            reg["account_username"] = self.account_username
+        await self._send(reg)
         reply = await self._recv()
         if not reply or not reply.get("ok"):
             raise SystemExit(f"register failed: {reply}")
@@ -161,6 +164,7 @@ def main() -> None:
     token = args.token or os.environ.get("HPC_JOIN_TOKEN") or ""
     name = args.name or f"{args.kind}-{uuid.uuid4().hex[:4]}"
     offer = ensure_consent(auto=args.auto_consent)
+    account_username = ask_account_username(auto=args.auto_consent)
     agent = WorkerAgent(
         master=args.master,
         kind=args.kind,
@@ -169,6 +173,7 @@ def main() -> None:
         offer=offer,
         idle_only=args.idle_only,
         threads=args.threads,
+        account_username=account_username,
     )
     try:
         asyncio.run(agent.run())

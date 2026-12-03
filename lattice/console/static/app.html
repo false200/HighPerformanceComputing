@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lattice Consent Pool</title>
+  <link rel="stylesheet" href="/static/css/app.css?v=1" />
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div>
+        <strong>Lattice</strong>
+        <span class="muted" id="who"></span>
+      </div>
+      <nav>
+        <a href="#pool" data-tab="pool" class="active">Consent pool</a>
+        <a href="#request" data-tab="request">New request</a>
+        <a href="#analytics" data-tab="analytics">Analytics</a>
+        <a href="/">Topology</a>
+        <button type="button" id="logout" class="secondary">Log out</button>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <section class="panel full tab" id="tab-pool">
+        <h2>Open resource needs</h2>
+        <p class="muted">Read a request. If you can help, accept with the cores/RAM you will donate, then run Worker.bat linked to your username.</p>
+        <div class="cards" id="pool"></div>
+      </section>
+
+      <section class="panel full tab hidden" id="tab-request">
+        <h2>Request resources</h2>
+        <form id="reqForm" class="cards">
+          <label>Title <input name="title" required placeholder="Exam-week heat2d run" /></label>
+          <label>Need description
+            <textarea name="description" rows="4" required placeholder="Why you need compute, deadline, expected load…"></textarea>
+          </label>
+          <label>Kernel
+            <select name="kernel">
+              <option value="heat2d">heat2d</option>
+              <option value="batch">batch</option>
+              <option value="irregular">irregular</option>
+              <option value="userjob">userjob</option>
+            </select>
+          </label>
+          <label>Chunks <input name="chunks" type="number" min="1" max="64" value="8" /></label>
+          <label>Policy
+            <select name="policy">
+              <option value="campus_only">campus_only</option>
+              <option value="hybrid">hybrid</option>
+              <option value="cloud_only">cloud_only</option>
+            </select>
+          </label>
+          <button type="submit">Post to pool</button>
+          <pre id="reqMsg" class="muted"></pre>
+        </form>
+      </section>
+
+      <section class="panel full tab hidden" id="tab-analytics">
+        <h2>Resource analytics</h2>
+        <div class="stats" id="stats"></div>
+        <div id="charts" style="margin-top:1rem"></div>
+        <h2 style="margin-top:1.25rem">Recent requests</h2>
+        <div class="cards" id="recent"></div>
+      </section>
+    </div>
+  </div>
+  <script src="/static/js/app.js?v=1"></script>
+</body>
+</html>

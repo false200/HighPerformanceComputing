@@ -34,7 +34,10 @@ Live EIP (current): see `config/aws_gateway_local.yaml` / `config/aws.yaml` (`ad
 | OpenMP / MPI / userjob runners | `lattice/worker/runners.py` |
 | Submit CLI | `lattice/client.py` |
 | Flask console + `/api/*` | `lattice/console/app.py` |
+| Web accounts / consent SQLite | `lattice/accounts_db.py` (`data/lattice_web.db`) |
+| Consent scheduling gate | `lattice/coordinator/consent_gate.py` + `scheduler.pick_worker` |
 | Topology UI | `lattice/console/static/{index.html,css/console.css,js/console.js}` |
+| Consent-pool dashboard | `lattice/console/static/{login,signup,app}.html`, `css/app.css`, `js/app.js` |
 | Native kernels | `native/omp_kernels.cpp`, `native/mpi_kernels.cpp` |
 | Local config | `config/default.yaml` |
 | AWS gateway config | `config/aws.yaml` (generated/updated on deploy) |
@@ -79,16 +82,27 @@ lattice/
     runners.py             exec OpenMP binary, MPI, or userjob tempdir
     consent.py / qos.py    human gate + resource caps
   console/
-    app.py                 Flask: /api/status, /api/ai/assist, static UI
+    app.py                 Flask: auth, /api/requests, /api/analytics, topology APIs
+    db.py                  thin re-export of accounts_db
     static/js/console.js   zoom/pan, nodes, traffic linger, packet rAF
+    static/{login,signup,app}.html  consent-pool UI
+  accounts_db.py           SQLite users / resource_requests / consents (WAL)
   client.py                CLI used by User.bat and demos
 ```
+
+## Consent-pool web dashboard
+
+- **Branch feature:** `feature/consent-pool-dashboard` (accounts + pool UI + hard schedule gate).
+- **DB:** `data/lattice_web.db` (override with `LATTICE_WEB_DB`). Shared WAL file; console writes, coordinator reads eligibility.
+- **Routes:** `/login`, `/signup`, `/app`, `POST /api/signup|login|logout`, `GET /api/me`, `GET|POST /api/requests`, `POST /api/requests/<id>/consent`, `POST /api/requests/<id>/submit`, `GET /api/analytics`. Topology stays at `/`.
+- **Worker link:** after resource consent, Worker asks for Lattice account username (or `LATTICE_ACCOUNT_USER`). Sent as `account_username` on `REGISTER`; coordinator resolves to `account_user_id`.
+- **Hard gate:** jobs with `request_id` only schedule onto workers whose linked account has an accepted consent for that request. Web submit requires ≥1 consent; coordinator rejects `JOB_SUBMIT` with `request_id` when the pool is empty.
 
 ## Runtime contracts
 
 - **Ports:** coordinator `9100`, console `8080`, optional Caddy `80/443`.
-- **Auth:** shared join token (`HPC_JOIN_TOKEN` or `key/join_token.txt`). Never commit real tokens. `key/` is secrets.
-- **Fail-fast:** `JOB_SUBMIT` rejected when no workers (MPI burst path is the exception).
+- **Auth:** shared join token (`HPC_JOIN_TOKEN` or `key/join_token.txt`). Never commit real tokens. `key/` is secrets. Web console uses Flask session + SQLite password hashes (separate from join token).
+- **Fail-fast:** `JOB_SUBMIT` rejected when no workers (MPI burst path is the exception). Consent-bound submit rejected with no donor consents.
 - **Reclaim:** pause / leave / missed heartbeat → unfinished tasks waiting again.
 - **Storage:** results and packages under S3 prefix when `storage.backend: s3`.
 - **AI:** `/api/ai/assist` → coordinator `AI_ASSIST` → `assist_submit`. Suggests `chunks` + `policy` only.
@@ -114,7 +128,7 @@ set PYTHONPATH=%CD%
 py -3.11 -m pytest tests -q
 ```
 
-Prefer extending existing tests under `tests/` (`test_scheduler`, `test_partition`, `test_protocol`, `test_e2e_local`, …) instead of inventing a second framework.
+Prefer extending existing tests under `tests/` (`test_scheduler`, `test_partition`, `test_protocol`, `test_consent_pool`, `test_e2e_local`, …) instead of inventing a second framework.
 
 ## Do / don't for agents
 
@@ -141,6 +155,7 @@ Prefer extending existing tests under `tests/` (`test_scheduler`, `test_partitio
 | New message type | `protocol/messages.py`, handlers in `coordinator/server.py`, maybe `worker/agent.py` / `client.py` |
 | New OpenMP kernel | `native/omp_kernels.cpp`, `partition.py`, `runners.py`, tests |
 | Console traffic / layout | `console/static/js/console.js`, `css/console.css`, bump `index.html` cache |
+| Consent pool / accounts | `accounts_db.py`, `console/app.py`, `consent_gate.py`, `scheduler.py`, worker `consent.py` / `agent.py` |
 | Metrics / dashboard | `coordinator/metrics.py`, `deploy/cloudwatch_dashboard.json` |
 | IAM permissions | `deploy/iam_policy.json` then redeploy/attach |
 | README hero GIF | run `py -3.11 scripts/capture_console_gif.py` while gateway shows `TRAFFIC ACTIVE` |

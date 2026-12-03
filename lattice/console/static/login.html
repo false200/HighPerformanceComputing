@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lattice Login</title>
+  <link rel="stylesheet" href="/static/css/app.css?v=1" />
+</head>
+<body class="auth">
+  <main class="auth-card">
+    <h1>Lattice</h1>
+    <p class="muted">Sign in to request or donate compute</p>
+    <label>Username <input id="username" autocomplete="username" /></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" /></label>
+    <button id="login" type="button">Log in</button>
+    <p class="muted">No account? <a href="/signup">Sign up</a> · <a href="/">Topology</a></p>
+    <pre id="err" class="err"></pre>
+  </main>
+  <script>
+    document.getElementById("login").onclick = async () => {
+      const err = document.getElementById("err");
+      err.textContent = "";
+      const r = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("username").value,
+          password: document.getElementById("password").value,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { err.textContent = d.error || "login failed"; return; }
+      location.href = "/app";
+    };
+  </script>
+</body>
+</html>

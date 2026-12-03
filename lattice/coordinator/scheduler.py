@@ -17,6 +17,8 @@ class WorkerInfo:
     last_heartbeat: float = field(default_factory=time.time)
     peer: str = ""
     name: str = ""
+    account_user_id: Optional[str] = None
+    account_username: Optional[str] = None
 
 
 @dataclass
@@ -42,6 +44,7 @@ class Job:
     package_id: Optional[str] = None
     params: Dict[str, Any] = field(default_factory=dict)
     user_id: Optional[str] = None
+    request_id: Optional[str] = None
     created_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
     tasks: List[Task] = field(default_factory=list)
@@ -126,7 +129,12 @@ class Scheduler:
             out.append(w)
         return out
 
-    def pick_worker(self, task: Task, timeout_sec: float) -> Optional[WorkerInfo]:
+    def pick_worker(
+        self,
+        task: Task,
+        timeout_sec: float,
+        eligible_account_ids: Optional[set] = None,
+    ) -> Optional[WorkerInfo]:
         kernel = task.kernel
         if kernel.startswith("mpi_"):
             candidates = self.live_workers(timeout_sec, kind="mpi")
@@ -144,18 +152,39 @@ class Scheduler:
                 candidates = campus
             elif policy and policy.policy == "cloud_only":
                 candidates = cloud + self.live_workers(timeout_sec, kind="mpi")
+        job = self.jobs.get(task.job_id)
+        # Consent-bound jobs: only workers linked to donors who accepted the request.
+        # Hard gate — missing eligibility set means nobody is eligible.
+        if job and job.request_id:
+            if not eligible_account_ids:
+                return None
+            candidates = [
+                w
+                for w in candidates
+                if w.account_user_id and w.account_user_id in eligible_account_ids
+            ]
         if not candidates:
             return None
         candidates.sort(key=lambda w: (w.load, -w.cores))
         return candidates[0]
 
-    def assign_pending(self, timeout_sec: float) -> List[tuple[Task, WorkerInfo]]:
+    def assign_pending(
+        self,
+        timeout_sec: float,
+        eligible_for_request: Optional[Dict[str, set]] = None,
+    ) -> List[tuple[Task, WorkerInfo]]:
         assigned: List[tuple[Task, WorkerInfo]] = []
         for task in list(self.waiting_tasks()):
             if task.retries > self.max_retries:
                 task.status = "failed"
                 continue
-            w = self.pick_worker(task, timeout_sec)
+            job = self.jobs.get(task.job_id)
+            elig = None
+            if job and job.request_id:
+                elig = set()
+                if eligible_for_request is not None:
+                    elig = eligible_for_request.get(job.request_id, set())
+            w = self.pick_worker(task, timeout_sec, eligible_account_ids=elig)
             if not w:
                 continue
             task.status = "assigned"

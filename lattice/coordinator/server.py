@@ -20,6 +20,7 @@ from lattice.coordinator.ai import AIAdvisor
 from lattice.coordinator.auth import resolve_join_token, token_ok
 from lattice.coordinator.burst import BurstController
 from lattice.coordinator.cloudwatch_metrics import CloudWatchSink
+from lattice.coordinator.consent_gate import ConsentGate
 from lattice.coordinator.metrics import MetricsCollector, RunMetrics
 from lattice.coordinator.packages import PackageStore
 from lattice.coordinator.partition import partition_job
@@ -62,6 +63,7 @@ class Coordinator:
         self.users = UserRegistry()
         self.burst = BurstController(cfg)
         self.ai = AIAdvisor(cfg)
+        self.consent_gate = ConsentGate()
         self._job_metrics: Dict[str, RunMetrics] = {}
         self._writers: Dict[str, asyncio.StreamWriter] = {}
         self._server: Optional[asyncio.AbstractServer] = None
@@ -148,8 +150,17 @@ class Coordinator:
                 print(f"[coordinator] loop error: {exc}")
             await asyncio.sleep(1.0)
 
+    def _eligibility_map(self) -> Dict[str, set]:
+        out: Dict[str, set] = {}
+        for job in self.scheduler.jobs.values():
+            if job.request_id and not job.finished:
+                out[job.request_id] = self.consent_gate.eligible_account_ids(job.request_id)
+        return out
+
     async def _dispatch_tasks(self) -> None:
-        for task, worker in self.scheduler.assign_pending(self.hb_timeout):
+        for task, worker in self.scheduler.assign_pending(
+            self.hb_timeout, eligible_for_request=self._eligibility_map()
+        ):
             writer = self._writers.get(worker.worker_id)
             if not writer:
                 self.scheduler.reclaim_worker(worker.worker_id)
@@ -219,6 +230,12 @@ class Coordinator:
 
         if mtype == MessageType.REGISTER.value:
             wid = str(msg.get("worker_id") or uuid.uuid4().hex[:8])
+            account_username = str(msg.get("account_username") or "").strip() or None
+            account_user_id = None
+            if account_username:
+                account_user_id = self.consent_gate.db.bind_worker(account_username, wid)
+                if not account_user_id:
+                    account_user_id = self.consent_gate.resolve_username(account_username)
             info = WorkerInfo(
                 worker_id=wid,
                 kind=str(msg.get("kind") or "campus"),
@@ -226,10 +243,15 @@ class Coordinator:
                 memory_mb=int(msg.get("memory_mb") or 1024),
                 peer=str(peer),
                 name=str(msg.get("name") or wid),
+                account_user_id=account_user_id,
+                account_username=account_username,
             )
             self.scheduler.register(info)
             self._writers[wid] = writer
-            print(f"[coordinator] worker {info.name} ({wid}) kind={info.kind}")
+            print(
+                f"[coordinator] worker {info.name} ({wid}) kind={info.kind}"
+                + (f" account={account_username}" if account_username else "")
+            )
             return make(MessageType.REGISTER_OK, ok=True, worker_id=wid)
 
         if mtype == MessageType.HEARTBEAT.value:
@@ -346,6 +368,25 @@ class Coordinator:
         package_id = msg.get("package_id")
         params = dict(msg.get("params") or {})
         user_id = msg.get("user_id")
+        request_id = str(msg.get("request_id") or "").strip() or None
+
+        if request_id:
+            req = self.consent_gate.db.get_request(request_id)
+            if not req:
+                return make(MessageType.ERROR, ok=False, error="resource request not found")
+            if req["status"] != "open":
+                return make(MessageType.ERROR, ok=False, error="resource request is not open")
+            donors = self.consent_gate.eligible_account_ids(request_id)
+            if not donors:
+                return make(
+                    MessageType.ERROR,
+                    ok=False,
+                    error="no donor consents yet — wait for pool consent before submit",
+                )
+            # Prefer request's declared kernel/chunks/policy when present
+            kernel = str(req.get("kernel") or kernel)
+            chunks = int(req.get("chunks") or chunks)
+            policy = str(req.get("policy") or policy)
 
         specs = partition_job(kernel, self.cfg, chunks, params)
         if kernel == "userjob" and package_id:
@@ -362,6 +403,7 @@ class Coordinator:
             package_id=package_id,
             params=params,
             user_id=user_id,
+            request_id=request_id,
             tasks=tasks,
         )
         self.scheduler.add_job(job)
@@ -370,7 +412,12 @@ class Coordinator:
         )
         if user_id:
             self.users.touch(str(user_id), status="submitting")
-        print(f"[coordinator] job {job_id} kernel={kernel} tasks={len(tasks)} policy={policy}")
+        if request_id:
+            self.consent_gate.db.mark_fulfilled(request_id, job_id)
+        print(
+            f"[coordinator] job {job_id} kernel={kernel} tasks={len(tasks)} policy={policy}"
+            + (f" request={request_id}" if request_id else "")
+        )
         await self._dispatch_tasks()
         return make(MessageType.JOB_SUBMIT_OK, ok=True, job_id=job_id, tasks=len(tasks))
 

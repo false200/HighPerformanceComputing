@@ -39,7 +39,12 @@ def test_heat_job_roundtrip(tmp_path):
 
         offer = ResourceOffer(cores=2, memory_mb=2048, gpus=0, max_cores=2, max_memory_mb=2048)
         worker = WorkerAgent(
-            master="127.0.0.1:19100", kind="campus", name="test", token="", offer=offer
+            master="127.0.0.1:19100",
+            kind="campus",
+            name="test",
+            token="",
+            offer=offer,
+            account_username="",
         )
         wtask = asyncio.create_task(worker.run())
         await asyncio.sleep(0.6)
