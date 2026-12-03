@@ -31,18 +31,28 @@ if (-not $label) { $label = "label" }
 $chunksIn = (Read-Host "Chunks / shards [Enter = 4]").Trim()
 $chunks = if ($chunksIn) { [int]$chunksIn } else { 4 }
 
+$secIn = (Read-Host "Seconds of work PER shard [Enter = 90]").Trim()
+$secs = if ($secIn) { [double]$secIn } else { 90 }
+if ($secs -lt 15) { $secs = 15 }
+
+$epochsIn = (Read-Host "Epochs per round [Enter = 200]").Trim()
+$epochs = if ($epochsIn) { [int]$epochsIn } else { 200 }
+
 $policyIn = (Read-Host "Policy campus_only|hybrid|cloud_only [Enter = campus_only]").Trim()
 $policy = if ($policyIn) { $policyIn } else { "campus_only" }
 
+$est = [int]($chunks * $secs)
 Write-Host ""
 Write-Host "Packaging and submitting to workers:" -ForegroundColor Yellow
-Write-Host "  name   = $name"
-Write-Host "  job    = $jobIn"
-Write-Host "  data   = $dataIn"
-Write-Host "  chunks = $chunks"
-Write-Host "  policy = $policy"
+Write-Host "  name    = $name"
+Write-Host "  job     = $jobIn"
+Write-Host "  data    = $dataIn"
+Write-Host "  chunks  = $chunks"
+Write-Host "  sec/shard = $secs  (~${est}s total on one worker)"
+Write-Host "  epochs  = $epochs"
+Write-Host "  policy  = $policy"
 Write-Host ""
 
 Invoke-LatticePython -m lattice.client --master $master --token $env:HPC_JOIN_TOKEN --name $name `
-  --job $jobIn --data $dataIn --label $label --chunks $chunks `
-  --policy $policy --deadline 900 --timeout 900
+  --job $jobIn --data $dataIn --label $label --chunks $chunks --epochs $epochs `
+  --duration $secs --policy $policy --deadline 1200 --timeout 1200

@@ -163,27 +163,41 @@ def _train_numpy(X, y, epochs: int, lr: float, mem_mb: int) -> Dict[str, Any]:
 
 def train_shard(header: List[str], rows: List[str], params: Dict[str, Any]) -> Dict[str, Any]:
     label_col = str(params.get("label_col") or (header[-1] if header else "label"))
-    epochs = int(params.get("epochs") or 80)
+    epochs = int(params.get("epochs") or 200)
     lr = float(params.get("lr") or 0.05)
-    expand = int(params.get("expand") or 12)
-    mem_mb = int(params.get("mem_mb") or 256)
+    expand = int(params.get("expand") or 24)
+    mem_mb = int(params.get("mem_mb") or 512)
     prefer_gpu = str(params.get("prefer_gpu") or "1") not in ("0", "false", "False")
+    # Keep the shard busy at least this long so Topology traffic stays visible
+    min_seconds = float(params.get("duration_sec") or params.get("min_seconds") or 90.0)
+    min_seconds = max(15.0, min(min_seconds, 600.0))
 
     X, y = _parse(header, rows, label_col)
     if not X:
-        # synthesize so empty shards still burn CPU
         X = [[float((i * 3 + k) % 17) for k in range(8)] for i in range(64)]
         y = [float(i % 2) for i in range(64)]
     X = _expand(X, expand)
 
-    try:
-        if prefer_gpu:
-            out = _train_torch(X, y, epochs, lr, prefer_gpu=True)
-        else:
-            raise RuntimeError("cpu path")
-    except Exception:
-        out = _train_numpy(X, y, epochs, lr, mem_mb)
+    t_deadline = time.time() + min_seconds
+    rounds = 0
+    out: Dict[str, Any] = {}
+    while True:
+        rounds += 1
+        try:
+            if prefer_gpu:
+                out = _train_torch(X, y, epochs, lr, prefer_gpu=True)
+            else:
+                raise RuntimeError("cpu path")
+        except Exception:
+            out = _train_numpy(X, y, epochs, lr, mem_mb)
+        if time.time() >= t_deadline:
+            break
+        # more epochs next pass if we finished early
+        epochs = max(epochs, 80)
 
     out["kernel"] = "ml_load"
     out["pid"] = os.getpid()
+    out["rounds"] = rounds
+    out["min_seconds"] = min_seconds
+    out["elapsed_ms"] = max(float(out.get("elapsed_ms") or 0), (min_seconds) * 1000.0)
     return out
