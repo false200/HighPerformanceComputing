@@ -12,8 +12,8 @@
   const zoomLabel = document.getElementById("zoomLabel");
 
   const POS_KEY = "lattice.topology.positions.v2";
-  const TRAFFIC_HOLD_MS = 8000;
-  const RECENT_JOB_MS = 12000;
+  const TRAFFIC_HOLD_MS = 2500;
+  const RECENT_JOB_MS = 3000;
 
   const state = {
     scale: 1,
@@ -109,21 +109,24 @@
 
   function observeJobs(topo) {
     const jobs = topo.jobs || [];
+    const workers = topo.workers || [];
     const pending = (topo.queue && topo.queue.pending) || [];
     const assigned = (topo.queue && topo.queue.assigned) || [];
     const nowSec = Date.now() / 1000;
+    const liveLoad = workers.some((w) => Number(w.load) > 0);
     const running = jobs.some((j) => !j.finished && (j.done || 0) < (j.total || 0));
     const newestFin = jobs.reduce((m, j) => Math.max(m, Number(j.finished_at || 0)), 0);
     const recentMs = newestFin > 0 ? (nowSec - newestFin) * 1000 : Infinity;
     const sig = jobs.map((j) => `${j.job_id}:${j.done}/${j.total}:${j.finished}`).join("|")
-      + `|p${pending.length}|a${assigned.length}`;
-    if (running || pending.length || assigned.length) {
+      + `|p${pending.length}|a${assigned.length}|L${liveLoad ? 1 : 0}`;
+    // Only animate while work is actually on a worker (or briefly after finish)
+    if (liveLoad && (running || assigned.length)) {
       bumpTraffic(TRAFFIC_HOLD_MS);
     } else if (newestFin > 0 && recentMs < RECENT_JOB_MS) {
-      // Hold until finish+window only — do not re-extend on every poll
       state.trafficUntil = Math.max(state.trafficUntil, newestFin * 1000 + RECENT_JOB_MS);
-    } else if (sig !== state.lastJobSig && state.lastJobSig) {
-      bumpTraffic(TRAFFIC_HOLD_MS);
+    } else if (!liveLoad && !running && !assigned.length && !pending.length) {
+      // Hard clear — no ghost SHARD traffic after disconnect / cancel
+      state.trafficUntil = 0;
     }
     state.lastJobSig = sig;
   }

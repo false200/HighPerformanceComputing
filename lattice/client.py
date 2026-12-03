@@ -113,20 +113,33 @@ async def submit_flow(args: argparse.Namespace) -> int:
 
     job_id = sub["job_id"]
     print(f"submitted {job_id} tasks={sub.get('tasks')}")
-    t0 = time.time()
-    while time.time() - t0 < args.timeout:
-        st = await rpc(host, port, make(MessageType.JOB_STATUS, job_id=job_id, token=tok))
-        if not st:
+    code = 2
+    try:
+        t0 = time.time()
+        while time.time() - t0 < args.timeout:
+            st = await rpc(host, port, make(MessageType.JOB_STATUS, job_id=job_id, token=tok))
+            if not st:
+                await asyncio.sleep(0.5)
+                continue
+            print(f"progress {st.get('done')}/{st.get('total')}", flush=True)
+            if st.get("finished"):
+                print(json.dumps(st, indent=2))
+                code = 0
+                break
             await asyncio.sleep(0.5)
-            continue
-        print(f"progress {st.get('done')}/{st.get('total')}", flush=True)
-        if st.get("finished"):
-            print(json.dumps(st, indent=2))
+        else:
+            print("timeout")
+            code = 2
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        print("\n[client] interrupted — cancelling job on gateway")
+        code = 130
+    finally:
+        # Always bye so gateway cancels leftover shards (stops Topology traffic)
+        try:
             await rpc(host, port, make(MessageType.USER_BYE, user_id=user_id, token=tok))
-            return 0
-        await asyncio.sleep(0.5)
-    print("timeout")
-    return 2
+        except Exception:
+            pass
+    return code
 
 
 def main() -> None:

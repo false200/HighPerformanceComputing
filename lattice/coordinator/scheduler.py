@@ -100,6 +100,30 @@ class Scheduler:
         self._reclaim_ts.append(time.time())
         return requeued
 
+    def cancel_jobs_for_user(self, user_id: str) -> List[str]:
+        """Stop unfinished jobs when the submitter disconnects — clears worker load."""
+        if not user_id:
+            return []
+        cancelled: List[str] = []
+        now = time.time()
+        for job in self.jobs.values():
+            if str(job.user_id or "") != str(user_id):
+                continue
+            if job.finished:
+                continue
+            for task in job.tasks:
+                if task.status in ("waiting", "assigned"):
+                    wid = task.worker_id
+                    task.status = "failed"
+                    task.worker_id = None
+                    task.assigned_at = None
+                    if wid and wid in self.workers:
+                        self.workers[wid].load = max(0, self.workers[wid].load - 1)
+            job.finished_at = now
+            job.insight = (job.insight or "") + " | cancelled: submitter disconnected"
+            cancelled.append(job.job_id)
+        return cancelled
+
     def reclaim_rate(self, window_sec: float = 60.0) -> float:
         now = time.time()
         self._reclaim_ts = [t for t in self._reclaim_ts if now - t <= window_sec]

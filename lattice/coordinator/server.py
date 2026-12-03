@@ -305,8 +305,12 @@ class Coordinator:
             return make(MessageType.USER_HELLO_OK, ok=True, user_id=u.user_id)
 
         if mtype == MessageType.USER_BYE.value:
-            self.users.bye(str(msg.get("user_id") or ""))
-            return make(MessageType.USER_HELLO_OK, ok=True)
+            uid = str(msg.get("user_id") or "")
+            cancelled = self.scheduler.cancel_jobs_for_user(uid)
+            self.users.bye(uid)
+            if cancelled:
+                print(f"[coordinator] user {uid} bye — cancelled jobs {cancelled}")
+            return make(MessageType.USER_HELLO_OK, ok=True, cancelled=cancelled)
 
         if mtype == MessageType.PACKAGE_PUT.value:
             files = msg.get("files") or {}
@@ -459,8 +463,11 @@ class Coordinator:
     def _task_result(self, msg: Dict[str, Any]) -> Dict[str, Any]:
         tid = str(msg.get("task_id") or "")
         result = dict(msg.get("result") or {})
+        task = self.scheduler.tasks.get(tid)
+        if task and task.status == "failed":
+            # Submitter already cancelled — ignore late worker results
+            return make(MessageType.TASK_ACK, ok=True, ignored=True)
         if msg.get("ok") is False or result.get("error"):
-            task = self.scheduler.tasks.get(tid)
             if task and task.status == "assigned":
                 task.status = "waiting"
                 task.worker_id = None
