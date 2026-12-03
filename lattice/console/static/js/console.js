@@ -12,8 +12,8 @@
   const zoomLabel = document.getElementById("zoomLabel");
 
   const POS_KEY = "lattice.topology.positions.v2";
-  const TRAFFIC_HOLD_MS = 22000;
-  const RECENT_JOB_MS = 45000;
+  const TRAFFIC_HOLD_MS = 8000;
+  const RECENT_JOB_MS = 12000;
 
   const state = {
     scale: 1,
@@ -113,20 +113,16 @@
     const assigned = (topo.queue && topo.queue.assigned) || [];
     const nowSec = Date.now() / 1000;
     const running = jobs.some((j) => !j.finished && (j.done || 0) < (j.total || 0));
-    const recent = jobs.some((j) => {
-      const fin = Number(j.finished_at || 0);
-      return fin > 0 && (nowSec - fin) * 1000 < RECENT_JOB_MS;
-    });
+    const newestFin = jobs.reduce((m, j) => Math.max(m, Number(j.finished_at || 0)), 0);
+    const recentMs = newestFin > 0 ? (nowSec - newestFin) * 1000 : Infinity;
     const sig = jobs.map((j) => `${j.job_id}:${j.done}/${j.total}:${j.finished}`).join("|")
       + `|p${pending.length}|a${assigned.length}`;
     if (running || pending.length || assigned.length) {
       bumpTraffic(TRAFFIC_HOLD_MS);
-    } else if (recent) {
-      bumpTraffic(Math.min(TRAFFIC_HOLD_MS, RECENT_JOB_MS));
+    } else if (newestFin > 0 && recentMs < RECENT_JOB_MS) {
+      // Hold until finish+window only — do not re-extend on every poll
+      state.trafficUntil = Math.max(state.trafficUntil, newestFin * 1000 + RECENT_JOB_MS);
     } else if (sig !== state.lastJobSig && state.lastJobSig) {
-      bumpTraffic(TRAFFIC_HOLD_MS);
-    } else if (!state.lastJobSig && jobs.length) {
-      // First paint after work already finished — still show fabric once
       bumpTraffic(TRAFFIC_HOLD_MS);
     }
     state.lastJobSig = sig;
@@ -290,23 +286,33 @@
       // Users: job uplink + result downlink. Workers: shard out + result in.
       const streams = e.role === "user"
         ? [
-            { dir: 1, color: "#f0a04b", speed: 0.45, count: 4, label: "JOB", r: 7 },
-            { dir: -1, color: "#f5d76e", speed: 0.55, count: 3, label: "RES", r: 6 },
+            { dir: 1, color: "#f0a04b", speed: 0.45, count: 3, label: "JOB", r: 6, side: 14 },
+            { dir: -1, color: "#f5d76e", speed: 0.55, count: 2, label: "RES", r: 5, side: -34 },
           ]
         : [
-            { dir: 1, color: "#3dcf7a", speed: 0.5, count: 4, label: "SHARD", r: 7 },
-            { dir: -1, color: "#e0b15a", speed: 0.62, count: 4, label: "OUT", r: 6 },
+            { dir: 1, color: "#3dcf7a", speed: 0.5, count: 3, label: "SHARD", r: 6, side: 14 },
+            { dir: -1, color: "#e0b15a", speed: 0.62, count: 2, label: "OUT", r: 5, side: -34 },
           ];
+
+      // Perpendicular offset so inbound/outbound labels don't stack into "OUTRD"
+      const dx = e.x2 - e.x1;
+      const dy = e.y2 - e.y1;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const nx = -dy / len;
+      const ny = dx / len;
 
       streams.forEach((stream, sIdx) => {
         for (let i = 0; i < stream.count; i++) {
           const phase = (t * stream.speed + i / stream.count + edgeIdx * 0.11 + sIdx * 0.29) % 1;
           const u = stream.dir === 1 ? phase : 1 - phase;
-          const x = e.x1 + (e.x2 - e.x1) * u;
-          const y = e.y1 + (e.y2 - e.y1) * u;
+          const x = e.x1 + dx * u;
+          const y = e.y1 + dy * u;
           svg += `<circle class="packet" r="${stream.r}" cx="${x}" cy="${y}" fill="${stream.color}"></circle>`;
-          if (i === 0) {
-            svg += `<text class="packet-label" x="${x + 10}" y="${y - 10}">${stream.label}</text>`;
+          // One label per stream, only near mid-wire to cut clutter
+          if (i === 0 && phase > 0.35 && phase < 0.65) {
+            const lx = x + nx * stream.side;
+            const ly = y + ny * stream.side;
+            svg += `<text class="packet-label" x="${lx}" y="${ly}">${stream.label}</text>`;
           }
         }
       });
