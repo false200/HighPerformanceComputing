@@ -49,10 +49,16 @@ async def submit_flow(args: argparse.Namespace) -> int:
     package_id = None
     params: Dict[str, Any] = {}
     kernel = args.kernel
-    if args.train and args.csv:
+    job_path = args.job or args.train
+    data_path = args.data or args.csv
+    if job_path and data_path:
+        job_p = Path(job_path)
+        data_p = Path(data_path)
+        # Always ship the Python entry as *.py so workers can load it
+        job_name = job_p.name if job_p.suffix.lower() == ".py" else "job.py"
         files = {
-            Path(args.train).name: base64.b64encode(Path(args.train).read_bytes()).decode("ascii"),
-            Path(args.csv).name: base64.b64encode(Path(args.csv).read_bytes()).decode("ascii"),
+            job_name: base64.b64encode(job_p.read_bytes()).decode("ascii"),
+            data_p.name: base64.b64encode(data_p.read_bytes()).decode("ascii"),
         }
         put = await rpc(
             host,
@@ -134,15 +140,17 @@ def main() -> None:
     p.add_argument("--deadline", type=float, default=120.0)
     p.add_argument("--timeout", type=float, default=300.0)
     p.add_argument("--token", default="")
-    p.add_argument("--train", default="")
-    p.add_argument("--csv", default="")
+    p.add_argument("--job", default="", help="Python job file to ship to workers")
+    p.add_argument("--data", default="", help="Data file (CSV) to ship with the job")
+    p.add_argument("--train", default="", help="Alias for --job (compat)")
+    p.add_argument("--csv", default="", help="Alias for --data (compat)")
     p.add_argument("--label", default="label")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--lr", type=float, default=0.08)
     p.add_argument("--expand", type=int, default=12, help="Feature expand factor for ml_load")
     p.add_argument("--mem-mb", type=int, default=256, help="Scratch RAM target MB for ml_load")
-    p.add_argument("--prefer-gpu", action="store_true", default=True, help="Try torch CUDA in ml_load")
-    p.add_argument("--no-prefer-gpu", action="store_false", dest="prefer_gpu")
+    p.add_argument("--prefer-gpu", dest="prefer_gpu", action="store_true", default=True, help="Try torch CUDA in ml_load")
+    p.add_argument("--no-prefer-gpu", dest="prefer_gpu", action="store_false")
     p.add_argument(
         "--duration",
         type=float,

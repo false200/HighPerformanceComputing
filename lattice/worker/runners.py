@@ -183,14 +183,20 @@ def run_userjob(spec: Dict[str, Any], package_files: Dict[str, str]) -> Dict[str
 import json, importlib.util, sys
 from pathlib import Path
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-train_path = sys.argv[2]
-spec = importlib.util.spec_from_file_location("train", train_path)
+job_path = sys.argv[2]
+spec = importlib.util.spec_from_file_location("user_job", job_path)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 header = payload["header"]
 if isinstance(header, str):
     header = header.split(",")
-out = mod.train_shard(header, payload["rows"], payload["params"])
+rows = payload["rows"]
+params = payload["params"]
+# Prefer generic entrypoints; keep train_shard for older examples
+fn = getattr(mod, "run_shard", None) or getattr(mod, "train_shard", None) or getattr(mod, "run", None)
+if fn is None:
+    raise RuntimeError("job module needs run_shard(header, rows, params) or train_shard(...)")
+out = fn(header, rows, params)
 print(json.dumps(out))
 """,
             encoding="utf-8",
