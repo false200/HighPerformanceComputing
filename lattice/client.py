@@ -65,6 +65,8 @@ async def submit_flow(args: argparse.Namespace) -> int:
         package_id = put["package_id"]
         kernel = "userjob"
         params = {"label_col": args.label, "epochs": args.epochs, "lr": args.lr}
+        if args.duration and args.duration > 0:
+            params["duration_sec"] = float(args.duration)
 
     if args.assist:
         assist = await rpc(host, port, make(MessageType.AI_ASSIST, prompt=args.assist, token=tok))
@@ -130,6 +132,12 @@ def main() -> None:
     p.add_argument("--label", default="label")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--lr", type=float, default=0.08)
+    p.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Per-shard busy seconds for demo_long_job train.py (0 = trainer default)",
+    )
     p.add_argument("--name", default="")
     p.add_argument("--user-id", default="")
     p.add_argument("--assist", default="", help="Natural-language assist before submit")
