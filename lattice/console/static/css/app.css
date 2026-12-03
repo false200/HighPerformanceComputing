@@ -109,3 +109,21 @@ button.secondary { border-color: var(--edge); color: var(--ink); }
 }
 .consent-form button { grid-column: 1 / -1; }
 .card ul { margin: 0; padding-left: 1.1rem; color: var(--muted); }
+.card.dim { opacity: 0.72; }
+.live {
+  display: inline-block;
+  margin-left: 0.5rem;
+  font-size: 0.7rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ok);
+  font-weight: 600;
+}
+h2.sub {
+  margin: 1.25rem 0 0.75rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+button:disabled { opacity: 0.45; cursor: not-allowed; }

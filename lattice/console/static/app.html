@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lattice Consent Pool</title>
-  <link rel="stylesheet" href="/static/css/app.css?v=1" />
+  <link rel="stylesheet" href="/static/css/app.css?v=2" />
 </head>
 <body>
   <div class="shell">
@@ -24,8 +24,8 @@
 
     <div class="layout">
       <section class="panel full tab" id="tab-pool">
-        <h2>Open resource needs</h2>
-        <p class="muted">Read a request. If you can help, accept with the cores/RAM you will donate, then run Worker.bat linked to your username.</p>
+        <h2>Open resource needs <span class="live" id="liveHint">Live</span></h2>
+        <p class="muted">Updates every few seconds. Read a request, consent with cores/RAM, then run Worker.bat linked to your username.</p>
         <div class="cards" id="pool"></div>
       </section>
 
@@ -66,6 +66,6 @@
       </section>
     </div>
   </div>
-  <script src="/static/js/app.js?v=1"></script>
+  <script src="/static/js/app.js?v=2"></script>
 </body>
 </html>
