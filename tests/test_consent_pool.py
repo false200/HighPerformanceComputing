@@ -13,15 +13,13 @@ def db(tmp_path):
     return AccountsDB(tmp_path / "lattice_web.db")
 
 
-def test_signup_login_hash(db: AccountsDB):
-    user = db.create_user("alice", "secret1", role="both")
+def test_ensure_user_no_password(db: AccountsDB):
+    user = db.ensure_user("alice", role="both")
     assert user["username"] == "alice"
-    assert db.authenticate("alice", "wrong") is None
-    ok = db.authenticate("ALICE", "secret1")
-    assert ok is not None
-    assert ok["id"] == user["id"]
-    with pytest.raises(ValueError, match="taken"):
-        db.create_user("alice", "other")
+    again = db.ensure_user("ALICE")
+    assert again["id"] == user["id"]
+    with pytest.raises(ValueError, match="too short"):
+        db.ensure_user("a")
 
 
 def test_submit_blocked_without_consent(db: AccountsDB):

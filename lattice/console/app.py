@@ -3,23 +3,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import secrets
 import sys
 import time
-from functools import wraps
 from pathlib import Path
 
-from flask import (
-    Flask,
-    g,
-    jsonify,
-    redirect,
-    render_template_string,
-    request,
-    send_from_directory,
-    session,
-    url_for,
-)
+from flask import Flask, g, jsonify, request, send_from_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = Path(__file__).resolve().parent / "static"
@@ -31,7 +19,6 @@ from lattice.coordinator.cloudwatch_metrics import CloudWatchSink
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
 
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
-app.secret_key = os.environ.get("LATTICE_SESSION_SECRET") or secrets.token_hex(24)
 MASTER = ("127.0.0.1", 9100)
 JOIN_TOKEN = ""
 CW: CloudWatchSink | None = None
@@ -53,16 +40,14 @@ async def _rpc(msg: dict) -> dict:
         await writer.wait_closed()
 
 
-def login_required(fn):
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if not session.get("user_id"):
-            if request.path.startswith("/api/"):
-                return jsonify({"error": "login required"}), 401
-            return redirect(url_for("login_page"))
-        return fn(*args, **kwargs)
-
-    return wrapper
+def _username_from_request(body: dict | None = None) -> str:
+    body = body or {}
+    return str(
+        body.get("username")
+        or request.headers.get("X-Lattice-User")
+        or request.args.get("username")
+        or ""
+    ).strip()
 
 
 @app.before_request
@@ -94,70 +79,16 @@ def index():
 
 
 @app.get("/app")
-@login_required
 def app_home():
     return send_from_directory(STATIC, "app.html")
 
 
 @app.get("/login")
-def login_page():
-    if session.get("user_id"):
-        return redirect(url_for("app_home"))
-    return send_from_directory(STATIC, "login.html")
-
-
 @app.get("/signup")
-def signup_page():
-    if session.get("user_id"):
-        return redirect(url_for("app_home"))
-    return send_from_directory(STATIC, "signup.html")
+def auth_gone():
+    from flask import redirect
 
-
-@app.post("/api/signup")
-def api_signup():
-    body = request.get_json(force=True, silent=True) or {}
-    try:
-        user = DB.create_user(
-            username=str(body.get("username") or ""),
-            password=str(body.get("password") or ""),
-            role=str(body.get("role") or "both"),
-        )
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    session["user_id"] = user["id"]
-    session["username"] = user["username"]
-    session["role"] = user["role"]
-    return jsonify({"ok": True, "user": user})
-
-
-@app.post("/api/login")
-def api_login():
-    body = request.get_json(force=True, silent=True) or {}
-    user = DB.authenticate(str(body.get("username") or ""), str(body.get("password") or ""))
-    if not user:
-        return jsonify({"error": "invalid username or password"}), 401
-    session["user_id"] = user["id"]
-    session["username"] = user["username"]
-    session["role"] = user["role"]
-    return jsonify({"ok": True, "user": user})
-
-
-@app.post("/api/logout")
-def api_logout():
-    session.clear()
-    return jsonify({"ok": True})
-
-
-@app.get("/api/me")
-@login_required
-def api_me():
-    return jsonify(
-        {
-            "id": session["user_id"],
-            "username": session["username"],
-            "role": session.get("role") or "both",
-        }
-    )
+    return redirect("/app")
 
 
 @app.get("/api/status")
@@ -198,7 +129,6 @@ def ai_assist():
 
 
 @app.get("/api/requests")
-@login_required
 def api_list_requests():
     status_f = request.args.get("status")
     rows = DB.list_requests(status=status_f)
@@ -208,7 +138,6 @@ def api_list_requests():
 
 
 @app.post("/api/requests")
-@login_required
 def api_create_request():
     body = request.get_json(force=True, silent=True) or {}
     title = str(body.get("title") or "").strip()
@@ -216,21 +145,23 @@ def api_create_request():
     if not title or not description:
         return jsonify({"error": "title and description required"}), 400
     try:
+        user = DB.ensure_user(_username_from_request(body))
         row = DB.create_request(
-            requester_id=session["user_id"],
+            requester_id=user["id"],
             title=title,
             description=description,
             kernel=str(body.get("kernel") or "heat2d"),
             chunks=int(body.get("chunks") or 8),
             policy=str(body.get("policy") or "campus_only"),
         )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"ok": True, "request": row})
+    return jsonify({"ok": True, "request": row, "user": user})
 
 
 @app.get("/api/requests/<request_id>")
-@login_required
 def api_get_request(request_id: str):
     row = DB.get_request(request_id)
     if not row:
@@ -240,29 +171,33 @@ def api_get_request(request_id: str):
 
 
 @app.post("/api/requests/<request_id>/consent")
-@login_required
 def api_consent(request_id: str):
     body = request.get_json(force=True, silent=True) or {}
     try:
+        user = DB.ensure_user(_username_from_request(body))
         consent = DB.add_consent(
             request_id=request_id,
-            donor_user_id=session["user_id"],
+            donor_user_id=user["id"],
             cores=int(body.get("cores") or 1),
             memory_mb=int(body.get("memory_mb") or 1024),
             gpus=int(body.get("gpus") or 0),
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"ok": True, "consent": consent, "request": DB.get_request(request_id)})
+    return jsonify({"ok": True, "consent": consent, "request": DB.get_request(request_id), "user": user})
 
 
 @app.post("/api/requests/<request_id>/submit")
-@login_required
 def api_submit_request(request_id: str):
+    body = request.get_json(force=True, silent=True) or {}
     req = DB.get_request(request_id)
     if not req:
         return jsonify({"error": "not found"}), 404
-    if req["requester_id"] != session["user_id"]:
+    try:
+        user = DB.ensure_user(_username_from_request(body))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if req["requester_id"] != user["id"]:
         return jsonify({"error": "only the requester can submit this job"}), 403
     if int(req.get("consent_count") or 0) < 1:
         return jsonify({"error": "need at least one donor consent before submit"}), 400
@@ -277,7 +212,7 @@ def api_submit_request(request_id: str):
                     chunks=int(req["chunks"]),
                     policy=req["policy"],
                     deadline_sec=300,
-                    user_id=session["username"],
+                    user_id=user["username"],
                     request_id=request_id,
                 )
             )
@@ -290,10 +225,8 @@ def api_submit_request(request_id: str):
 
 
 @app.get("/api/analytics")
-@login_required
 def api_analytics():
     data = DB.analytics()
-    # Merge live topology snapshot when available
     try:
         metrics = asyncio.run(_rpc(make(MessageType.METRICS)))
         topo = metrics.get("topology") or {}

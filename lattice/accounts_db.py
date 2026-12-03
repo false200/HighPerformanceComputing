@@ -7,8 +7,6 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from werkzeug.security import check_password_hash, generate_password_hash
-
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "data" / "lattice_web.db"
 
@@ -73,12 +71,14 @@ class AccountsDB:
                 """
             )
 
-    def create_user(self, username: str, password: str, role: str = "both") -> Dict[str, Any]:
+    def ensure_user(self, username: str, role: str = "both") -> Dict[str, Any]:
+        """Get-or-create a display-name identity (no password / login)."""
         username = username.strip()
         if not username or len(username) < 2:
-            raise ValueError("username too short")
-        if not password or len(password) < 4:
-            raise ValueError("password too short")
+            raise ValueError("name too short (min 2 chars)")
+        existing = self.get_user_by_username(username)
+        if existing:
+            return {"id": existing["id"], "username": existing["username"], "role": existing["role"]}
         if role not in ("requester", "donor", "both"):
             role = "both"
         uid = uuid.uuid4().hex[:12]
@@ -87,23 +87,19 @@ class AccountsDB:
             try:
                 conn.execute(
                     "INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?,?,?,?,?)",
-                    (uid, username, generate_password_hash(password), role, now),
+                    (uid, username, "", role, now),
                 )
-            except sqlite3.IntegrityError as exc:
-                raise ValueError("username already taken") from exc
+            except sqlite3.IntegrityError:
+                existing = self.get_user_by_username(username)
+                if existing:
+                    return {"id": existing["id"], "username": existing["username"], "role": existing["role"]}
+                raise
         return {"id": uid, "username": username, "role": role}
 
-    def authenticate(self, username: str, password: str) -> Optional[Dict[str, Any]]:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, username, password_hash, role FROM users WHERE username = ? COLLATE NOCASE",
-                (username.strip(),),
-            ).fetchone()
-        if not row:
-            return None
-        if not check_password_hash(row["password_hash"], password):
-            return None
-        return {"id": row["id"], "username": row["username"], "role": row["role"]}
+    def create_user(self, username: str, password: str = "", role: str = "both") -> Dict[str, Any]:
+        # Kept for tests/compat; passwords are ignored (no web login).
+        _ = password
+        return self.ensure_user(username, role=role)
 
     def get_user(self, user_id: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:

@@ -3,14 +3,36 @@
   const statsEl = document.getElementById("stats");
   const chartsEl = document.getElementById("charts");
   const recentEl = document.getElementById("recent");
-  const whoEl = document.getElementById("who");
   const liveEl = document.getElementById("liveHint");
-  let me = null;
+  const nameEl = document.getElementById("displayName");
   let tab = "pool";
   let poolSig = "";
   let analyticsSig = "";
-  let pollTimer = null;
   const POLL_MS = 2000;
+  const NAME_KEY = "lattice_display_name";
+
+  nameEl.value = localStorage.getItem(NAME_KEY) || "";
+  nameEl.addEventListener("change", () => {
+    localStorage.setItem(NAME_KEY, nameEl.value.trim());
+  });
+  nameEl.addEventListener("blur", () => {
+    localStorage.setItem(NAME_KEY, nameEl.value.trim());
+  });
+
+  function myName() {
+    return (nameEl.value || "").trim();
+  }
+
+  function requireName() {
+    const n = myName();
+    if (n.length < 2) {
+      alert("Enter your name at the top first (min 2 characters).");
+      nameEl.focus();
+      return null;
+    }
+    localStorage.setItem(NAME_KEY, n);
+    return n;
+  }
 
   function showTab(name) {
     tab = name;
@@ -30,21 +52,6 @@
     });
   });
 
-  document.getElementById("logout").onclick = async () => {
-    await fetch("/api/logout", { method: "POST" });
-    location.href = "/login";
-  };
-
-  async function loadMe() {
-    const r = await fetch("/api/me");
-    if (!r.ok) {
-      location.href = "/login";
-      return;
-    }
-    me = await r.json();
-    whoEl.textContent = ` · ${me.username} (${me.role})`;
-  }
-
   function esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
@@ -59,13 +66,14 @@
   function renderPool(rows, recent) {
     const open = rows || [];
     const done = (recent || []).filter((r) => r.status !== "open").slice(0, 5);
+    const me = myName().toLowerCase();
     let html = "";
     if (!open.length) {
       html += `<p class="muted">No open requests right now. Create one under New request — this list updates live.</p>`;
     } else {
       html += open
         .map((req) => {
-          const mine = me && req.requester_id === me.id;
+          const mine = me && String(req.requester_name || "").toLowerCase() === me;
           const consents = (req.consents || [])
             .map(
               (c) =>
@@ -110,12 +118,15 @@
 
     poolEl.querySelectorAll("button[data-act]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const username = requireName();
+        if (!username) return;
         const card = btn.closest(".card");
         const id = card.dataset.id;
         const msg = card.querySelector(".msg");
         msg.textContent = "…";
         if (btn.dataset.act === "consent") {
           const body = {
+            username,
             cores: Number(card.querySelector('[data-f="cores"]').value || 1),
             memory_mb: Number(card.querySelector('[data-f="memory_mb"]').value || 1024),
             gpus: Number(card.querySelector('[data-f="gpus"]').value || 0),
@@ -127,14 +138,18 @@
           });
           const data = await resp.json();
           msg.textContent = resp.ok
-            ? `Consent recorded. Run Worker.bat and enter username "${me.username}" when asked.`
+            ? `Consent recorded. Run Worker.bat and enter username "${username}" when asked.`
             : data.error || "failed";
           if (resp.ok) {
             poolSig = "";
             loadPool(true);
           }
         } else if (btn.dataset.act === "submit") {
-          const resp = await fetch(`/api/requests/${id}/submit`, { method: "POST" });
+          const resp = await fetch(`/api/requests/${id}/submit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username }),
+          });
           const data = await resp.json();
           msg.textContent = resp.ok
             ? `Submitted job ${data.job?.job_id || ""} (${data.job?.tasks || "?"} tasks). Watch Topology for traffic.`
@@ -154,10 +169,6 @@
         fetch("/api/requests?status=open"),
         fetch("/api/requests"),
       ]);
-      if (openR.status === 401 || allR.status === 401) {
-        location.href = "/login";
-        return;
-      }
       const openD = await openR.json();
       const allD = await allR.json();
       const rows = openD.requests || [];
@@ -165,6 +176,7 @@
       const sig = JSON.stringify({
         open: rows.map((r) => [r.id, r.consent_count, r.status, (r.consents || []).map((c) => [c.id, c.worker_id])]),
         recent: recent.slice(0, 8).map((r) => [r.id, r.status, r.job_id, r.consent_count]),
+        me: myName().toLowerCase(),
       });
       if (!force && sig === poolSig) {
         if (liveEl) liveEl.textContent = "Live · up to date";
@@ -184,9 +196,12 @@
 
   document.getElementById("reqForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const username = requireName();
+    if (!username) return;
     const fd = new FormData(e.target);
     const body = Object.fromEntries(fd.entries());
     body.chunks = Number(body.chunks || 8);
+    body.username = username;
     const msg = document.getElementById("reqMsg");
     msg.textContent = "…";
     const r = await fetch("/api/requests", {
@@ -211,10 +226,6 @@
   async function loadAnalytics(force) {
     try {
       const r = await fetch("/api/analytics");
-      if (r.status === 401) {
-        location.href = "/login";
-        return;
-      }
       const d = await r.json();
       const sig = JSON.stringify(d);
       if (!force && sig === analyticsSig) return;
@@ -248,7 +259,7 @@
         )
         .join("") || `<p class="muted">No requests yet</p>`;
     } catch (_) {
-      /* ignore transient poll errors */
+      /* ignore */
     }
   }
 
@@ -262,8 +273,10 @@
     if (!document.hidden) tick();
   });
 
-  loadMe().then(() => {
-    showTab("pool");
-    pollTimer = setInterval(tick, POLL_MS);
+  nameEl.addEventListener("input", () => {
+    poolSig = "";
   });
+
+  showTab("pool");
+  setInterval(tick, POLL_MS);
 })();

@@ -37,7 +37,7 @@ Live EIP (current): see `config/aws_gateway_local.yaml` / `config/aws.yaml` (`ad
 | Web accounts / consent SQLite | `lattice/accounts_db.py` (`data/lattice_web.db`) |
 | Consent scheduling gate | `lattice/coordinator/consent_gate.py` + `scheduler.pick_worker` |
 | Topology UI | `lattice/console/static/{index.html,css/console.css,js/console.js}` |
-| Consent-pool dashboard | `lattice/console/static/{login,signup,app}.html`, `css/app.css`, `js/app.js` |
+| Consent-pool dashboard | `lattice/console/static/app.html`, `css/app.css`, `js/app.js` |
 | Native kernels | `native/omp_kernels.cpp`, `native/mpi_kernels.cpp` |
 | Local config | `config/default.yaml` |
 | AWS gateway config | `config/aws.yaml` (generated/updated on deploy) |
@@ -85,23 +85,23 @@ lattice/
     app.py                 Flask: auth, /api/requests, /api/analytics, topology APIs
     db.py                  thin re-export of accounts_db
     static/js/console.js   zoom/pan, nodes, traffic linger, packet rAF
-    static/{login,signup,app}.html  consent-pool UI
-  accounts_db.py           SQLite users / resource_requests / consents (WAL)
+    static/app.html            consent-pool UI (no login; display name only)
+  accounts_db.py           SQLite display names / resource_requests / consents (WAL)
   client.py                CLI used by User.bat and demos
 ```
 
 ## Consent-pool web dashboard
 
-- **Branch feature:** `feature/consent-pool-dashboard` (accounts + pool UI + hard schedule gate).
+- **No web login/signup.** `/app` is open; enter a display name in the page (stored in localStorage).
 - **DB:** `data/lattice_web.db` (override with `LATTICE_WEB_DB`). Shared WAL file; console writes, coordinator reads eligibility.
-- **Routes:** `/login`, `/signup`, `/app`, `POST /api/signup|login|logout`, `GET /api/me`, `GET|POST /api/requests`, `POST /api/requests/<id>/consent`, `POST /api/requests/<id>/submit`, `GET /api/analytics`. Topology stays at `/`.
-- **Worker link:** after resource consent, Worker asks for Lattice account username (or `LATTICE_ACCOUNT_USER`). Sent as `account_username` on `REGISTER`; coordinator resolves to `account_user_id`.
+- **Routes:** `/app`, `GET|POST /api/requests`, `POST /api/requests/<id>/consent`, `POST /api/requests/<id>/submit`, `GET /api/analytics`. Topology stays at `/`. Legacy `/login` `/signup` redirect to `/app`.
+- **Worker link:** Worker asks for Lattice account username (or `LATTICE_ACCOUNT_USER`). Sent as `account_username` on `REGISTER`; coordinator resolves to `account_user_id`.
 - **Hard gate:** jobs with `request_id` only schedule onto workers whose linked account has an accepted consent for that request. Web submit requires ≥1 consent; coordinator rejects `JOB_SUBMIT` with `request_id` when the pool is empty.
 
 ## Runtime contracts
 
 - **Ports:** coordinator `9100`, console `8080`, optional Caddy `80/443`.
-- **Auth:** shared join token (`HPC_JOIN_TOKEN` or `key/join_token.txt`). Never commit real tokens. `key/` is secrets. Web console uses Flask session + SQLite password hashes (separate from join token).
+- **Auth:** shared join token (`HPC_JOIN_TOKEN` or `key/join_token.txt`) for TCP workers/clients. Never commit real tokens. `key/` is secrets. Consent-pool web UI has no password login.
 - **Fail-fast:** `JOB_SUBMIT` rejected when no workers (MPI burst path is the exception). Consent-bound submit rejected with no donor consents.
 - **Reclaim:** pause / leave / missed heartbeat → unfinished tasks waiting again.
 - **Storage:** results and packages under S3 prefix when `storage.backend: s3`.

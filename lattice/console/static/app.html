@@ -4,28 +4,34 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Lattice Consent Pool</title>
-  <link rel="stylesheet" href="/static/css/app.css?v=2" />
+  <link rel="stylesheet" href="/static/css/app.css?v=3" />
 </head>
 <body>
   <div class="shell">
     <header class="top">
       <div>
         <strong>Lattice</strong>
-        <span class="muted" id="who"></span>
+        <span class="muted">consent pool</span>
       </div>
       <nav>
         <a href="#pool" data-tab="pool" class="active">Consent pool</a>
         <a href="#request" data-tab="request">New request</a>
         <a href="#analytics" data-tab="analytics">Analytics</a>
         <a href="/">Topology</a>
-        <button type="button" id="logout" class="secondary">Log out</button>
       </nav>
     </header>
 
     <div class="layout">
+      <section class="panel full">
+        <label>Your name (for requests / consent / Worker.bat)
+          <input id="displayName" placeholder="e.g. alice" autocomplete="username" />
+        </label>
+        <p class="muted" style="margin:0.35rem 0 0">No login. Same name on Worker.bat links your PC as a donor.</p>
+      </section>
+
       <section class="panel full tab" id="tab-pool">
         <h2>Open resource needs <span class="live" id="liveHint">Live</span></h2>
-        <p class="muted">Updates every few seconds. Read a request, consent with cores/RAM, then run Worker.bat linked to your username.</p>
+        <p class="muted">Updates every few seconds. Consent with cores/RAM, then run Worker.bat with your name.</p>
         <div class="cards" id="pool"></div>
       </section>
 
@@ -66,6 +72,6 @@
       </section>
     </div>
   </div>
-  <script src="/static/js/app.js?v=2"></script>
+  <script src="/static/js/app.js?v=3"></script>
 </body>
 </html>
