@@ -119,13 +119,12 @@
     const recentMs = newestFin > 0 ? (nowSec - newestFin) * 1000 : Infinity;
     const sig = jobs.map((j) => `${j.job_id}:${j.done}/${j.total}:${j.finished}`).join("|")
       + `|p${pending.length}|a${assigned.length}|L${liveLoad ? 1 : 0}`;
-    // Only animate while work is actually on a worker (or briefly after finish)
-    if (liveLoad && (running || assigned.length)) {
+    // Packets only while a worker actually has load
+    if (liveLoad) {
       bumpTraffic(TRAFFIC_HOLD_MS);
     } else if (newestFin > 0 && recentMs < RECENT_JOB_MS) {
       state.trafficUntil = Math.max(state.trafficUntil, newestFin * 1000 + RECENT_JOB_MS);
-    } else if (!liveLoad && !running && !assigned.length && !pending.length) {
-      // Hard clear — no ghost SHARD traffic after disconnect / cancel
+    } else {
       state.trafficUntil = 0;
     }
     state.lastJobSig = sig;
@@ -187,22 +186,21 @@
         id: w.id,
         kind: w.kind || "campus",
         name: w.name || w.id,
-        sub: live
-          ? (Number(w.load) > 0 ? `compute · load ${w.load}` : "awaiting shard")
-          : `worker · load ${w.load ?? 0}`,
+        sub: Number(w.load) > 0 ? `compute · load ${w.load}` : `worker · load ${w.load ?? 0}`,
         index: i,
         total: workers.length,
-        busy: live,
+        busy: Number(w.load) > 0,
         role: "worker",
+        load: Number(w.load) || 0,
       })),
       ...users.map((u, i) => ({
         id: `user:${u.user_id || u.name}`,
         kind: "user",
         name: u.name || u.user_id,
-        sub: live ? "submit / collect results" : `submitter · ${u.status || "online"}`,
+        sub: `submitter · ${u.status || "online"}`,
         index: i,
         total: users.length,
-        busy: live,
+        busy: false,
         role: "user",
       })),
     ];
@@ -281,11 +279,38 @@
       wiresEl.querySelectorAll(".wire.active").forEach((el) => el.classList.remove("active"));
       return;
     }
-    wiresEl.querySelectorAll(".wire").forEach((el) => el.classList.add("active"));
+
+    const topo = state.lastTopo || {};
+    const loadById = {};
+    (topo.workers || []).forEach((w) => {
+      loadById[w.id || w.worker_id] = Number(w.load) || 0;
+    });
+    const usersOnline = (topo.users || []).length > 0;
+    const busyWorkerEdges = state.edges.filter(
+      (e) => e.role !== "user" && (loadById[e.id] > 0 || loadById[e.id.replace(/^w-/, "")] > 0)
+    );
+    // Edge ids are usually "w-<id>" from render — match liberally
+    const busy = state.edges.filter((e) => {
+      if (e.role === "user") return usersOnline && trafficActive();
+      const raw = String(e.id || "");
+      const wid = raw.startsWith("w-") ? raw.slice(2) : raw;
+      return (loadById[wid] || loadById[raw] || 0) > 0;
+    });
+
+    wiresEl.querySelectorAll(".wire").forEach((el) => {
+      const id = el.getAttribute("data-edge");
+      const on = busy.some((e) => e.id === id);
+      el.classList.toggle("active", on);
+    });
+    if (!busy.length) {
+      layer.innerHTML = "";
+      state.trafficUntil = 0;
+      return;
+    }
 
     const t = now / 1000;
     let svg = "";
-    state.edges.forEach((e, edgeIdx) => {
+    busy.forEach((e, edgeIdx) => {
       // Users: job uplink + result downlink. Workers: shard out + result in.
       const streams = e.role === "user"
         ? [

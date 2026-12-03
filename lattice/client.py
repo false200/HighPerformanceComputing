@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import base64
 import json
 import os
@@ -45,6 +46,14 @@ async def submit_flow(args: argparse.Namespace) -> int:
         port,
         make(MessageType.USER_HELLO, user_id=user_id, name=args.name or user_id, token=tok),
     )
+
+    def _bye_sync() -> None:
+        try:
+            asyncio.run(rpc(host, port, make(MessageType.USER_BYE, user_id=user_id, token=tok)))
+        except Exception:
+            pass
+
+    atexit.register(_bye_sync)
 
     package_id = None
     params: Dict[str, Any] = {}
@@ -117,7 +126,11 @@ async def submit_flow(args: argparse.Namespace) -> int:
     try:
         t0 = time.time()
         while time.time() - t0 < args.timeout:
-            st = await rpc(host, port, make(MessageType.JOB_STATUS, job_id=job_id, token=tok))
+            st = await rpc(
+                host,
+                port,
+                make(MessageType.JOB_STATUS, job_id=job_id, user_id=user_id, token=tok),
+            )
             if not st:
                 await asyncio.sleep(0.5)
                 continue
@@ -134,7 +147,15 @@ async def submit_flow(args: argparse.Namespace) -> int:
         print("\n[client] interrupted — cancelling job on gateway")
         code = 130
     finally:
-        # Always bye so gateway cancels leftover shards (stops Topology traffic)
+        # Force-stop all worker/AWS-side resources for this submitter
+        try:
+            await rpc(
+                host,
+                port,
+                make(MessageType.JOB_CANCEL, user_id=user_id, job_id=job_id, token=tok),
+            )
+        except Exception:
+            pass
         try:
             await rpc(host, port, make(MessageType.USER_BYE, user_id=user_id, token=tok))
         except Exception:

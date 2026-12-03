@@ -15,7 +15,8 @@ class UserInfo:
 
 
 class UserRegistry:
-    def __init__(self, timeout_sec: float = 60.0):
+    def __init__(self, timeout_sec: float = 8.0):
+        # Short TTL so Topology drops submitters quickly after User.bat exits
         self.timeout_sec = timeout_sec
         self.users: Dict[str, UserInfo] = {}
 
@@ -39,11 +40,13 @@ class UserRegistry:
     def bye(self, user_id: str) -> Optional[UserInfo]:
         return self.users.pop(user_id, None)
 
-    def prune(self) -> None:
+    def prune(self) -> list:
+        """Drop timed-out submitters. Returns removed user_ids."""
         now = time.time()
         dead = [uid for uid, u in self.users.items() if now - u.last_seen > self.timeout_sec]
         for uid in dead:
             self.users.pop(uid, None)
+        return dead
 
     def list(self) -> list:
         self.prune()

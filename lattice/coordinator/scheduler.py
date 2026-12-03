@@ -100,29 +100,61 @@ class Scheduler:
         self._reclaim_ts.append(time.time())
         return requeued
 
-    def cancel_jobs_for_user(self, user_id: str) -> List[str]:
-        """Stop unfinished jobs when the submitter disconnects — clears worker load."""
+    def cancel_jobs_for_user(self, user_id: str) -> tuple[List[str], List[tuple[str, str, str]]]:
+        """Stop unfinished jobs when the submitter disconnects.
+
+        Returns (cancelled_job_ids, [(worker_id, task_id, job_id), ...]) so the
+        engine can force-kill work still running on peers.
+        """
         if not user_id:
-            return []
+            return [], []
         cancelled: List[str] = []
+        notifies: List[tuple[str, str, str]] = []
         now = time.time()
-        for job in self.jobs.values():
+        for job in list(self.jobs.values()):
             if str(job.user_id or "") != str(user_id):
                 continue
             if job.finished:
                 continue
-            for task in job.tasks:
-                if task.status in ("waiting", "assigned"):
-                    wid = task.worker_id
-                    task.status = "failed"
-                    task.worker_id = None
-                    task.assigned_at = None
-                    if wid and wid in self.workers:
-                        self.workers[wid].load = max(0, self.workers[wid].load - 1)
-            job.finished_at = now
-            job.insight = (job.insight or "") + " | cancelled: submitter disconnected"
-            cancelled.append(job.job_id)
-        return cancelled
+            jid, notes = self._cancel_job(job, now, "submitter disconnected")
+            cancelled.append(jid)
+            notifies.extend(notes)
+        return cancelled, notifies
+
+    def cancel_all_unfinished(self, reason: str = "cancelled") -> tuple[List[str], List[tuple[str, str, str]]]:
+        now = time.time()
+        out: List[str] = []
+        notifies: List[tuple[str, str, str]] = []
+        for job in list(self.jobs.values()):
+            if job.finished:
+                continue
+            jid, notes = self._cancel_job(job, now, reason)
+            out.append(jid)
+            notifies.extend(notes)
+        return out, notifies
+
+    def _cancel_job(self, job: Job, now: float, reason: str) -> tuple[str, List[tuple[str, str, str]]]:
+        notifies: List[tuple[str, str, str]] = []
+        for task in job.tasks:
+            if task.status in ("waiting", "assigned"):
+                wid = task.worker_id
+                if wid and task.status == "assigned":
+                    notifies.append((wid, task.task_id, job.job_id))
+                task.status = "failed"
+                task.worker_id = None
+                task.assigned_at = None
+                if wid and wid in self.workers:
+                    self.workers[wid].load = max(0, self.workers[wid].load - 1)
+        for w in self.workers.values():
+            assigned_here = sum(
+                1
+                for t in self.tasks.values()
+                if t.worker_id == w.worker_id and t.status == "assigned"
+            )
+            w.load = assigned_here
+        job.finished_at = now
+        job.insight = f"{(job.insight or '').strip()} | cancelled: {reason}".strip(" |")
+        return job.job_id, notifies
 
     def reclaim_rate(self, window_sec: float = 60.0) -> float:
         now = time.time()

@@ -148,7 +148,16 @@ class Coordinator:
                 )
                 self.burst.note_activity(cloud_busy)
                 self.burst.retire_idle()
-                self.users.prune()
+                dead_users = self.users.prune()
+                for uid in dead_users:
+                    await self._force_cancel_user(uid, "submitter timed out")
+                # Orphan jobs: submitter already gone (closed window without bye)
+                online = set(self.users.users.keys())
+                for job in list(self.scheduler.jobs.values()):
+                    if job.finished or not job.user_id:
+                        continue
+                    if str(job.user_id) not in online:
+                        await self._force_cancel_user(str(job.user_id), "submitter offline")
             except Exception as exc:  # noqa: BLE001
                 print(f"[coordinator] loop error: {exc}")
             await asyncio.sleep(1.0)
@@ -159,6 +168,35 @@ class Coordinator:
             if job.request_id and not job.finished:
                 out[job.request_id] = self.consent_gate.eligible_account_ids(job.request_id)
         return out
+
+    async def _notify_task_cancels(self, notifies: List[tuple[str, str, str]]) -> None:
+        """Tell workers to kill local CPU/GPU processes for cancelled shards."""
+        for wid, tid, jid in notifies:
+            writer = self._writers.get(wid)
+            if not writer:
+                continue
+            try:
+                writer.write(
+                    encode(
+                        make(
+                            MessageType.TASK_CANCEL,
+                            task_id=tid,
+                            job_id=jid,
+                            worker_id=wid,
+                            ok=True,
+                        )
+                    )
+                )
+                await writer.drain()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[coordinator] cancel notify {wid}/{tid} failed: {exc}")
+
+    async def _force_cancel_user(self, uid: str, reason: str) -> List[str]:
+        cancelled, notifies = self.scheduler.cancel_jobs_for_user(uid)
+        if cancelled:
+            print(f"[coordinator] force-cancel user={uid} reason={reason} jobs={cancelled}")
+            await self._notify_task_cancels(notifies)
+        return cancelled
 
     async def _dispatch_tasks(self) -> None:
         for task, worker in self.scheduler.assign_pending(
@@ -306,11 +344,20 @@ class Coordinator:
 
         if mtype == MessageType.USER_BYE.value:
             uid = str(msg.get("user_id") or "")
-            cancelled = self.scheduler.cancel_jobs_for_user(uid)
+            cancelled = await self._force_cancel_user(uid, "submitter disconnected")
             self.users.bye(uid)
-            if cancelled:
-                print(f"[coordinator] user {uid} bye — cancelled jobs {cancelled}")
             return make(MessageType.USER_HELLO_OK, ok=True, cancelled=cancelled)
+
+        if mtype == MessageType.JOB_CANCEL.value:
+            uid = str(msg.get("user_id") or "")
+            jid = str(msg.get("job_id") or "")
+            if jid and jid in self.scheduler.jobs:
+                job = self.scheduler.jobs[jid]
+                _, notes = self.scheduler._cancel_job(job, time.time(), "client cancel")
+                await self._notify_task_cancels(notes)
+                return make(MessageType.JOB_CANCEL, ok=True, cancelled=[jid])
+            cancelled = await self._force_cancel_user(uid, "client cancel")
+            return make(MessageType.JOB_CANCEL, ok=True, cancelled=cancelled)
 
         if mtype == MessageType.PACKAGE_PUT.value:
             files = msg.get("files") or {}
@@ -325,6 +372,9 @@ class Coordinator:
             return self._task_result(msg)
 
         if mtype == MessageType.JOB_STATUS.value:
+            uid = str(msg.get("user_id") or "")
+            if uid:
+                self.users.touch(uid, status="watching")
             return self._job_status(msg)
 
         if mtype == MessageType.METRICS.value:

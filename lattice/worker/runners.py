@@ -7,12 +7,51 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Set
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# Active child processes so TASK_CANCEL can force-kill CPU/GPU burn on disconnect
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_PROCS: Dict[str, subprocess.Popen] = {}
+_KILLED_IDS: Set[str] = set()
+
+
+def kill_task(task_id: Optional[str] = None) -> int:
+    """Kill one task's child process, or all active task processes."""
+    killed = 0
+    with _ACTIVE_LOCK:
+        items = list(_ACTIVE_PROCS.items())
+        if task_id:
+            items = [(tid, p) for tid, p in items if tid == task_id]
+        for tid, proc in items:
+            _KILLED_IDS.add(tid)
+            try:
+                proc.kill()
+                killed += 1
+            except Exception:
+                pass
+            _ACTIVE_PROCS.pop(tid, None)
+        if task_id is None:
+            for tid in list(_ACTIVE_PROCS.keys()):
+                _KILLED_IDS.add(tid)
+    return killed
+
+
+def _register_proc(task_id: str, proc: subprocess.Popen) -> None:
+    with _ACTIVE_LOCK:
+        _ACTIVE_PROCS[task_id] = proc
+
+
+def _unregister_proc(task_id: str) -> bool:
+    """Returns True if this task was force-killed via TASK_CANCEL."""
+    with _ACTIVE_LOCK:
+        _ACTIVE_PROCS.pop(task_id, None)
+        return task_id in _KILLED_IDS and (_KILLED_IDS.discard(task_id) or True)
 
 
 def _omp_bin() -> Path:
@@ -29,16 +68,21 @@ def _mpi_bin() -> Path:
     return ROOT / "bin" / ("mpi_kernels.exe" if os.name == "nt" else "mpi_kernels")
 
 
-def run_task(kernel: str, spec: Dict[str, Any], package_files: Dict[str, str] | None = None) -> Dict[str, Any]:
+def run_task(
+    kernel: str,
+    spec: Dict[str, Any],
+    package_files: Dict[str, str] | None = None,
+    task_id: str = "",
+) -> Dict[str, Any]:
     mode = spec.get("mode") or kernel
     if mode == "userjob":
-        return run_userjob(spec, package_files or {})
+        return run_userjob(spec, package_files or {}, task_id=task_id)
     if str(mode).startswith("mpi_"):
         return run_mpi(str(mode), spec)
-    return run_omp(str(mode), spec)
+    return run_omp(str(mode), spec, task_id=task_id)
 
 
-def run_omp(mode: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+def run_omp(mode: str, spec: Dict[str, Any], task_id: str = "") -> Dict[str, Any]:
     bin_path = _omp_bin()
     if not bin_path.is_file():
         return _omp_python_fallback(mode, spec)
@@ -59,10 +103,23 @@ def run_omp(mode: str, spec: Dict[str, Any]) -> Dict[str, Any]:
     for key, flag in mapping.items():
         if key in spec:
             cmd.extend([flag, str(spec[key])])
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    tid = task_id or f"omp-{os.getpid()}"
+    _register_proc(tid, proc)
+    killed = False
+    try:
+        stdout, stderr = proc.communicate(timeout=600)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        stdout, stderr = proc.communicate()
+        raise RuntimeError("omp timeout")
+    finally:
+        killed = _unregister_proc(tid)
+    if killed:
+        raise RuntimeError("cancelled")
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr or proc.stdout or f"omp exit {proc.returncode}")
-    line = proc.stdout.strip().splitlines()[-1]
+        raise RuntimeError(stderr or stdout or f"omp exit {proc.returncode}")
+    line = (stdout or "").strip().splitlines()[-1]
     return json.loads(line)
 
 
@@ -147,7 +204,7 @@ def run_mpi(mode: str, spec: Dict[str, Any]) -> Dict[str, Any]:
     return json.loads(line)
 
 
-def run_userjob(spec: Dict[str, Any], package_files: Dict[str, str]) -> Dict[str, Any]:
+def run_userjob(spec: Dict[str, Any], package_files: Dict[str, str], task_id: str = "") -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="lattice_job_") as td:
         tdir = Path(td)
         train_src = None
@@ -201,13 +258,26 @@ print(json.dumps(out))
 """,
             encoding="utf-8",
         )
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             [sys.executable, str(runner), str(payload_path), str(train_src)],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=600,
         )
+        tid = task_id or f"userjob-{os.getpid()}"
+        _register_proc(tid, proc)
+        killed = False
+        try:
+            stdout, stderr = proc.communicate(timeout=600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+            raise RuntimeError("userjob timeout")
+        finally:
+            killed = _unregister_proc(tid)
+        if killed:
+            raise RuntimeError("cancelled")
         if proc.returncode != 0:
-            raise RuntimeError(proc.stderr or proc.stdout or "userjob failed")
-        line = proc.stdout.strip().splitlines()[-1]
+            raise RuntimeError(stderr or stdout or "userjob failed")
+        line = (stdout or "").strip().splitlines()[-1]
         return json.loads(line)

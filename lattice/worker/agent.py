@@ -6,7 +6,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 from lattice.protocol.messages import MAX_MESSAGE_BYTES, MessageType, decode, encode, make
 from lattice.worker.consent import ResourceOffer, ask_account_username, ensure_consent
 from lattice.worker.qos import apply_priority, cpu_busy_ratio
-from lattice.worker.runners import run_task
+from lattice.worker.runners import kill_task, run_task
 
 
 class WorkerAgent:
@@ -45,9 +45,11 @@ class WorkerAgent:
         self._reader: Optional[asyncio.StreamReader] = None
         self._writer: Optional[asyncio.StreamWriter] = None
         self._send_lock = asyncio.Lock()
+        self._running: Dict[str, asyncio.Task] = {}
+        self._cancel_ids: Set[str] = set()
 
     async def run(self) -> None:
-        """Stay online forever: reconnect after jobs, network blips, or gateway restarts."""
+        """Stay online forever: reconnect after network blips / gateway restarts."""
         apply_priority()
         backoff = 1.0
         while True:
@@ -62,6 +64,7 @@ class WorkerAgent:
                 print(f"[worker] session ended ({exc}); reconnecting in {backoff:.0f}s…")
             else:
                 print(f"[worker] disconnected; reconnecting in {backoff:.0f}s…")
+            kill_task()  # drop any leftover child procs
             await asyncio.sleep(backoff)
             backoff = min(15.0, backoff * 1.5)
 
@@ -102,10 +105,17 @@ class WorkerAgent:
                 msg = await self._recv()
                 if msg is None:
                     break
-                if msg.get("type") == MessageType.TASK_ASSIGN.value:
-                    await self._handle_task(msg)
+                mtype = msg.get("type")
+                if mtype == MessageType.TASK_ASSIGN.value:
+                    tid = str(msg.get("task_id") or "")
+                    self._running[tid] = asyncio.create_task(self._handle_task(msg))
+                elif mtype == MessageType.TASK_CANCEL.value:
+                    await self._force_cancel(str(msg.get("task_id") or ""), str(msg.get("job_id") or ""))
         finally:
             hb.cancel()
+            for t in list(self._running.values()):
+                t.cancel()
+            kill_task()
             try:
                 await hb
             except asyncio.CancelledError:
@@ -118,6 +128,22 @@ class WorkerAgent:
                     pass
             self._reader = None
             self._writer = None
+            self._running.clear()
+
+    async def _force_cancel(self, task_id: str, job_id: str) -> None:
+        print(f"[worker] FORCE CANCEL task={task_id or '*'} job={job_id or '*'} — killing local work")
+        if task_id:
+            self._cancel_ids.add(task_id)
+            kill_task(task_id)
+            t = self._running.pop(task_id, None)
+            if t:
+                t.cancel()
+        else:
+            kill_task()
+            for tid, t in list(self._running.items()):
+                self._cancel_ids.add(tid)
+                t.cancel()
+            self._running.clear()
 
     async def _heartbeat_loop(self) -> None:
         while True:
@@ -135,40 +161,55 @@ class WorkerAgent:
             await asyncio.sleep(2.0)
 
     async def _handle_task(self, msg: Dict[str, Any]) -> None:
-        if self.paused:
-            return
-        if self.idle_only and cpu_busy_ratio() > 0.55:
-            print("[worker] skipping task — CPU busy (idle-only)")
-            return
-        tid = msg.get("task_id")
-        kernel = str(msg.get("kernel") or "")
-        spec = dict(msg.get("spec") or {})
-        if self.threads > 0:
-            spec["threads"] = self.threads
-        package_files = dict(msg.get("package_files") or {})
-        print(f"[worker] task {tid} kernel={kernel}")
+        tid = str(msg.get("task_id") or "")
         try:
-            result = await asyncio.to_thread(run_task, kernel, spec, package_files)
-            ok = True
-            err = None
-        except Exception as exc:  # noqa: BLE001
-            result = {"error": str(exc)}
-            ok = False
-            err = str(exc)
-            print(f"[worker] task failed: {exc}")
-        await self._send(
-            make(
-                MessageType.TASK_RESULT,
-                task_id=tid,
-                job_id=msg.get("job_id"),
-                worker_id=self.worker_id,
-                ok=ok,
-                error=err,
-                result=result,
-                token=self.token,
+            if self.paused:
+                return
+            if tid in self._cancel_ids:
+                self._cancel_ids.discard(tid)
+                return
+            if self.idle_only and cpu_busy_ratio() > 0.55:
+                print("[worker] skipping task — CPU busy (idle-only)")
+                return
+            kernel = str(msg.get("kernel") or "")
+            spec = dict(msg.get("spec") or {})
+            if self.threads > 0:
+                spec["threads"] = self.threads
+            package_files = dict(msg.get("package_files") or {})
+            print(f"[worker] task {tid} kernel={kernel}")
+            try:
+                result = await asyncio.to_thread(run_task, kernel, spec, package_files, tid)
+                ok = True
+                err = None
+            except asyncio.CancelledError:
+                print(f"[worker] task {tid} cancelled")
+                return
+            except Exception as exc:  # noqa: BLE001
+                if "cancelled" in str(exc).lower():
+                    print(f"[worker] task {tid} killed after submitter disconnect")
+                    return
+                result = {"error": str(exc)}
+                ok = False
+                err = str(exc)
+                print(f"[worker] task failed: {exc}")
+            if tid in self._cancel_ids:
+                self._cancel_ids.discard(tid)
+                return
+            await self._send(
+                make(
+                    MessageType.TASK_RESULT,
+                    task_id=tid,
+                    job_id=msg.get("job_id"),
+                    worker_id=self.worker_id,
+                    ok=ok,
+                    error=err,
+                    result=result,
+                    token=self.token,
+                )
             )
-        )
-        print(f"[worker] task {tid} done — still online, waiting for more work")
+            print(f"[worker] task {tid} done — still online, waiting for more work")
+        finally:
+            self._running.pop(tid, None)
 
     async def _send(self, msg: Dict[str, Any]) -> None:
         assert self._writer is not None
@@ -211,6 +252,7 @@ def main() -> None:
     try:
         asyncio.run(agent.run())
     except KeyboardInterrupt:
+        kill_task()
         print("[worker] leave")
 
 

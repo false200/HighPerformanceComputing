@@ -15,6 +15,8 @@ class MessageType(str, Enum):
     TASK_ASSIGN = "TASK_ASSIGN"
     TASK_RESULT = "TASK_RESULT"
     TASK_ACK = "TASK_ACK"
+    TASK_CANCEL = "TASK_CANCEL"
+    JOB_CANCEL = "JOB_CANCEL"
     PAUSE = "PAUSE"
     RESUME = "RESUME"
     LEAVE = "LEAVE"
